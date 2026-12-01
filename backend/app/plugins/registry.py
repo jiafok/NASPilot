@@ -63,6 +63,16 @@ class PluginBase(ABC):
         """Default entry point for ad-hoc plugin actions."""
         return None
 
+    async def preview(self, **kwargs: Any) -> Any:
+        """Render the plugin's output without side effects.
+
+        Used by the UI to show "what would be produced" (e.g. the Cloudflare
+        Pages panel HTML) before actually running a job. Plugins that have
+        something previewable override this; the default is a no-op so
+        ``/plugins/{id}/preview`` can answer 400 without special-casing.
+        """
+        return None
+
     async def on_startup(self) -> None:
         """Called for every enabled instance when the application boots.
 

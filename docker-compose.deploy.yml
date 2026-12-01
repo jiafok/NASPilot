@@ -69,7 +69,8 @@ services:
       # ── 字幕/封面等附属文件与媒体同目录，无需额外挂载 ───────
 
       # ── 可选：容器管理（不挂也能用，仅「容器管理」页面受限）──
-      # - ${DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock:rw
+      # Cloudflare Pages「从容器添加服务」依赖此挂载读取容器端口。
+      - ${DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock:rw
 
       # ── 可选：脚本目录（任务中心 shell 任务）────────────────
       # - ${NASPILOT_SCRIPTS:-./scripts}:/scripts:ro

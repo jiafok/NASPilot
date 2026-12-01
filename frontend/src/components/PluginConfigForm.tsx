@@ -10,7 +10,7 @@ const { Title, Paragraph } = Typography;
 export interface PluginField {
   key: string;
   label: string;
-  type: 'string' | 'number' | 'boolean' | 'select' | 'password' | 'textarea' | 'object' | 'array';
+  type: 'string' | 'number' | 'boolean' | 'select' | 'password' | 'textarea' | 'object' | 'array' | 'custom';
   default?: any;
   placeholder?: string;
   help?: string;
@@ -18,6 +18,12 @@ export interface PluginField {
   fields?: PluginField[];
   required?: boolean;
   autoSize?: boolean;
+  /** For type:'custom' — returns a controlled element; Form.Item injects value/onChange. */
+  render?: () => React.ReactNode;
+  /** Compute the initial value from the whole instance config (migration). */
+  resolveDefault?: (config: Record<string, any>) => any;
+  /** Kept in the submitted payload but not rendered (e.g. legacy cleanup). */
+  hidden?: boolean;
 }
 
 interface Props {
@@ -32,13 +38,15 @@ interface Props {
   topContent?: React.ReactNode;
   children?: React.ReactNode;
   onInstanceLoad?: (instance: any) => void;
+  /** Re-read the instance when this value changes (e.g. after first load). */
+  reloadToken?: string | number;
 }
 
 // Cache plugin list across page switches — avoids redundant HTTP call
 let _pluginsCache: any[] | null = null;
 let _cacheExpiry = 0;
 
-export default function PluginConfigForm({ slug, title, description, fields, onRun, running, runResult, resultRenderer, topContent, children, onInstanceLoad }: Props) {
+export default function PluginConfigForm({ slug, title, description, fields, onRun, running, runResult, resultRenderer, topContent, children, onInstanceLoad, reloadToken }: Props) {
   const navigate = useNavigate();
   const [plugin, setPlugin] = useState<any>(null);
   const [instance, setInstance] = useState<any>(null);
@@ -109,6 +117,13 @@ export default function PluginConfigForm({ slug, title, description, fields, onR
       fields.forEach((f) => {
         if (f.type === 'object' && f.fields) {
           values[f.key] = inst?.config?.[f.key] ?? {};
+        } else if (f.resolveDefault) {
+          // Always run the hook: it both derives a value for an empty config
+          // and *upgrades* an existing one (e.g. legacy single-address rows
+          // into the structured access list). Using the stored value verbatim
+          // here would keep pre-v2 data forever, because the form would save
+          // back exactly what it loaded.
+          values[f.key] = f.resolveDefault(inst?.config || {});
         } else {
           values[f.key] = inst?.config?.[f.key] ?? f.default;
         }
@@ -124,7 +139,7 @@ export default function PluginConfigForm({ slug, title, description, fields, onR
     finally { setLoading(false); }
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [reloadToken]);
 
   /** Recursively normalize form values before saving:
    *  - type:'array' comma-strings → string[]
@@ -163,6 +178,20 @@ export default function PluginConfigForm({ slug, title, description, fields, onR
 
   const renderField = (field: PluginField) => {
     const common = { label: field.label, name: field.key, tooltip: field.help, rules: field.required ? [{ required: true }] : undefined };
+    if (field.type === 'custom' && field.render) {
+      return (
+        <Form.Item
+          key={field.key}
+          name={field.key}
+          label={field.label}
+          tooltip={field.help}
+          valuePropName="value"
+          trigger="onChange"
+        >
+          {field.render()}
+        </Form.Item>
+      );
+    }
     if (field.type === 'boolean') return <Form.Item {...common} valuePropName="checked"><Switch /></Form.Item>;
     if (field.type === 'number') return <Form.Item {...common}><InputNumber style={{ width: '100%' }} placeholder={field.placeholder} /></Form.Item>;
     if (field.type === 'password') return <Form.Item {...common}><Input.Password placeholder={field.placeholder} /></Form.Item>;

@@ -161,6 +161,48 @@ async def run_plugin(
     return {"message": "run started", "result": result_payload}
 
 
+@router.post("/{plugin_id}/preview", summary="Preview plugin output (no side effects)")
+async def preview_plugin(
+    plugin_id: int,
+    user: CurrentUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    body: dict | None = Body(default=None),
+):
+    """Render a plugin's output without running the real job.
+
+    ``body`` carries unsaved overrides (for Cloudflare Pages: ``services`` and
+    optionally ``ipv6``/``iface``). Nothing is persisted and no external call
+    is made, so the UI can preview freely while the user is still editing.
+    """
+    result = await db.execute(select(Plugin).where(Plugin.id == plugin_id))
+    plugin = result.scalar_one_or_none()
+    if not plugin:
+        raise HTTPException(status_code=404, detail="Plugin not found")
+
+    instance_result = await db.execute(
+        select(PluginInstance)
+        .where(PluginInstance.plugin_id == plugin_id, PluginInstance.enabled.is_(True))
+        .order_by(PluginInstance.id)
+    )
+    instance = instance_result.scalars().first()
+
+    plugin_cls = None
+    for slug, cls in registry.list_all():
+        if slug == plugin.slug:
+            plugin_cls = cls
+            break
+    if plugin_cls is None:
+        raise HTTPException(status_code=400, detail="Plugin runtime is not registered")
+
+    runtime = plugin_cls(instance.config if instance else None)
+    payload = await runtime.preview(**(body or {}))
+    if payload is None:
+        raise HTTPException(status_code=400, detail="This plugin has no preview")
+    if not isinstance(payload, dict):
+        payload = {"status": "ok", "result": payload}
+    return payload
+
+
 # ── Plugin Instances ────────────────────────────────────────────────────
 
 
@@ -207,6 +249,12 @@ async def update_instance(
             # Deep-merge: preserve runtime state (processed, run_history, daily)
             existing = inst.config or {}
             inst.config = {**existing, **v}
+            # One-time upgrade: once a structured ``services`` list is saved,
+            # the pre-2.0 ``services_json`` copy is dead weight and a source of
+            # confusing dual truth, so drop it here (backend is the only place
+            # that can delete a key, since the UI can only submit values).
+            if isinstance(v.get("services"), list) and v["services"]:
+                inst.config.pop("services_json", None)
             # Nested merge for "state" key to avoid losing runtime data
             if "state" in existing and "state" in v:
                 inst.config["state"] = {**existing["state"], **v["state"]}

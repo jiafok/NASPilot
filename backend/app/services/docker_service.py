@@ -50,6 +50,45 @@ def _fmt_ports(port_map: dict[str, list[dict[str, str]] | None] | None) -> list[
     return out
 
 
+def _fmt_published_ports(
+    port_map: dict[str, list[dict[str, str]] | None] | None,
+) -> list[dict[str, Any]]:
+    """Structured view of published ports for programmatic consumers.
+
+    ``_fmt_ports`` returns display strings (``"0.0.0.0:8098->8098/tcp"``).
+    Parsing those back in the frontend is brittle, so the port map is also
+    exposed as records the UI can bind to directly.
+    """
+    if not port_map:
+        return []
+    out: list[dict[str, Any]] = []
+    for internal, bindings in port_map.items():
+        container_port, _, protocol = str(internal).partition("/")
+        try:
+            cport = int(container_port)
+        except (TypeError, ValueError):
+            continue
+        for b in bindings or []:
+            if not isinstance(b, dict):
+                continue
+            if not b.get("HostPort"):
+                continue
+            try:
+                hport = int(str(b.get("HostPort")))
+            except (TypeError, ValueError):
+                continue
+            out.append(
+                {
+                    "host_ip": b.get("HostIp") or "0.0.0.0",
+                    "host_port": hport,
+                    "container_port": cport,
+                    "protocol": (protocol or "tcp").lower(),
+                }
+            )
+    out.sort(key=lambda x: (x["protocol"] != "tcp", x["host_port"], x["container_port"]))
+    return out
+
+
 def _created_to_iso(value: str | None) -> str | None:
     if not value:
         return None
@@ -95,6 +134,9 @@ def list_containers(include_all: bool = True) -> list[dict[str, Any]]:
                     "ownership": labels.get("io.portainer.owner") or labels.get("owner") or "",
                     "ip_addresses": ip_addrs,
                     "ports": _fmt_ports((attrs.get("NetworkSettings") or {}).get("Ports")),
+                    "published_ports": _fmt_published_ports(
+                        (attrs.get("NetworkSettings") or {}).get("Ports")
+                    ),
                 }
             )
         items.sort(key=lambda x: (0 if x.get("running") else 1, x.get("name", "")))

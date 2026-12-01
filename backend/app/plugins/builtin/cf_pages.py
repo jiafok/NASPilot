@@ -20,6 +20,12 @@ from typing import Any
 
 import httpx
 
+from app.plugins.builtin.cf_pages_access import (
+    normalize_services,
+    primary_url,
+    redirect_rules,
+    service_accesses,
+)
 from app.plugins.registry import PluginBase, PluginMeta
 
 logger = logging.getLogger("naspilot.plugin.cloudflare_pages")
@@ -34,85 +40,107 @@ def _first_str(*values: Any) -> str:
     return ""
 
 
-def _normalize_services(value: Any) -> list[dict[str, Any]]:
-    if isinstance(value, list):
-        return [x for x in value if isinstance(x, dict)]
-    if isinstance(value, str):
-        value = value.strip()
-        if not value:
-            return []
-        try:
-            parsed = json.loads(value)
-            if isinstance(parsed, list):
-                return [x for x in parsed if isinstance(x, dict)]
-        except Exception:
-            return []
-    if isinstance(value, dict):
-        # Compatibility mode: {"name": "url"}
-        return [
-            {"group": "Services", "name": str(k), "url": str(v), "enabled": True}
-            for k, v in value.items()
-        ]
-    return []
-
-
-def _make_service_url(item: dict[str, Any], ipv6: str) -> str:
-    if isinstance(item.get("url"), str) and item.get("url"):
-        return str(item["url"])
-    ssl = bool(item.get("ssl", False))
-    proto = "https" if ssl else "http"
-    port = int(item.get("port", 80))
-    path = str(item.get("path") or "")
-    if path and not path.startswith("/"):
-        path = f"/{path}"
-    return f"{proto}://[{ipv6}]:{port}{path}"
-
-
 def _service_groups(services: list[dict[str, Any]]) -> list[tuple[str, list[dict[str, Any]]]]:
+    """Group enabled services by their ``group`` label, preserving order."""
     groups: dict[str, list[dict[str, Any]]] = {}
-    for item in services:
-        if item.get("enabled") is False:
+    for service in services:
+        if service.get("enabled", True) is False:
             continue
-        group = str(item.get("group") or "Other")
-        groups.setdefault(group, []).append(item)
+        groups.setdefault(str(service.get("group") or "其他"), []).append(service)
     return list(groups.items())
 
 
 def _build_html(services: list[dict[str, Any]], ipv6: str) -> str:
+    """Render the control panel: one card per service, one chip per access."""
     now_cn = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     parts = [
         "<!doctype html>",
-        "<html lang='zh-CN'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>",
+        "<html lang='zh-CN'><head><meta charset='utf-8'>",
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>",
         "<title>家庭 NAS 控制面板</title>",
         "<style>",
-        ":root{--bg:#0b1018;--panel:#0f1520;--accent:#60a5fa;--border:#263041;--text:#e6edf3;--sub:#8b949e;--radius:14px}",
-        "*{box-sizing:border-box} body{margin:0;background:linear-gradient(180deg,#0b1018 0%,#111827 100%);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial}",
-        ".wrap{max-width:1100px;margin:0 auto;padding:36px 20px} h1{margin:0 0 8px;font-size:34px}",
+        ":root{--bg:#0b1018;--panel:#0f1520;--accent:#60a5fa;--border:#263041;",
+        "--text:#e6edf3;--sub:#8b949e;--radius:14px}",
+        "*{box-sizing:border-box}",
+        "body{margin:0;background:linear-gradient(180deg,#0b1018 0%,#111827 100%);",
+        "color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial}",
+        ".wrap{max-width:1100px;margin:0 auto;padding:36px 20px}",
+        "h1{margin:0 0 8px;font-size:34px}",
         ".meta{display:flex;gap:10px;flex-wrap:wrap;color:var(--sub);font-size:13px;margin-bottom:20px}",
         ".tag{border:1px solid #115e59;background:#064e3b22;border-radius:999px;padding:2px 8px;color:#a7f3d0}",
         ".group{margin:26px 0 10px;font-size:16px;font-weight:600;color:#cbd5e1}",
         ".grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}",
-        ".card{display:block;text-decoration:none;color:inherit;background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:var(--radius);padding:14px;box-shadow:0 10px 30px rgba(0,0,0,.28);transition:all .15s}",
-        ".card:hover{border-color:var(--accent);transform:translateY(-3px)} .card-title{font-size:16px;margin-bottom:6px}",
-        ".card-url{font-size:12px;color:var(--sub);word-break:break-all}",
+        ".card{background:rgba(255,255,255,.04);border:1px solid var(--border);",
+        "border-radius:var(--radius);padding:14px;box-shadow:0 10px 30px rgba(0,0,0,.28);",
+        "transition:border-color .15s,transform .15s}",
+        ".card:hover{border-color:var(--accent);transform:translateY(-3px)}",
+        ".card-main{display:block;text-decoration:none;color:inherit}",
+        ".card-title{font-size:16px;margin-bottom:4px;font-weight:600}",
+        ".card-sub{font-size:12px;color:var(--sub)}",
+        ".card-url{font-size:11px;color:var(--sub);word-break:break-all;margin-top:2px}",
+        ".chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}",
+        ".chip{text-decoration:none;font-size:12px;padding:3px 9px;border-radius:999px;",
+        "border:1px solid var(--border);color:#cbd5e1;background:rgba(255,255,255,.03)}",
+        ".chip:hover{border-color:var(--accent);color:#fff}",
+        ".chip.primary{border-color:#2563eb;background:#1d4ed822;color:#bfdbfe}",
+        ".empty{color:var(--sub);font-size:14px}",
         "</style></head><body><div class='wrap'>",
         "<h1>家庭 NAS 控制面板</h1>",
-        f"<div class='meta'><span class='tag'>IPv6: [{html.escape(ipv6)}]</span><span class='tag'>更新时间: {html.escape(now_cn)}</span></div>",
+        f"<div class='meta'><span class='tag'>IPv6: [{html.escape(ipv6)}]</span>",
+        f"<span class='tag'>更新时间: {html.escape(now_cn)}</span>",
+        f"<span class='tag'>服务: {len([s for s in services if s.get('enabled', True) is not False])}</span></div>",
     ]
+
+    rendered_any = False
     for group, items in _service_groups(services):
         parts.append(f"<div class='group'>{html.escape(group)}</div><div class='grid'>")
-        for item in items:
-            name = html.escape(str(item.get("name") or "Unnamed"))
-            url = _make_service_url(item, ipv6)
-            safe_url = html.escape(url, quote=True)
-            parts.append(
-                f"<a class='card' href='{safe_url}' target='_blank' rel='noopener'>"
-                f"<div class='card-title'>{name}</div><div class='card-url'>{safe_url}</div></a>"
+        for service in items:
+            name = html.escape(str(service.get("name") or "未命名"))
+            accesses = service_accesses(service, ipv6)
+            main_url = primary_url(service, ipv6)
+            sub = html.escape(
+                " · ".join(
+                    x for x in (str(service.get("container") or ""), str(service.get("description") or "")) if x
+                )
             )
+
+            if main_url:
+                rendered_any = True
+                safe_main = html.escape(main_url, quote=True)
+                parts.append(
+                    f"<div class='card'><a class='card-main' href='{safe_main}' "
+                    "target='_blank' rel='noopener'>"
+                    f"<div class='card-title'>{name}</div>"
+                    + (f"<div class='card-sub'>{sub}</div>" if sub else "")
+                    + f"<div class='card-url'>{html.escape(main_url)}</div></a>"
+                )
+            else:
+                parts.append(
+                    f"<div class='card'><div class='card-title'>{name}</div>"
+                    + (f"<div class='card-sub'>{sub}</div>" if sub else "")
+                    + "<div class='card-url'>未配置可用的访问入口</div>"
+                )
+
+            chips = [a for a in accesses if a.get("url")]
+            if len(chips) > 1 or (chips and not main_url):
+                parts.append("<div class='chips'>")
+                for access in chips:
+                    cls = "chip primary" if access.get("primary") else "chip"
+                    safe = html.escape(access["url"], quote=True)
+                    label = html.escape(str(access.get("label") or "打开"))
+                    parts.append(
+                        f"<a class='{cls}' href='{safe}' target='_blank' "
+                        f"rel='noopener' title='{safe}'>{label}</a>"
+                    )
+                parts.append("</div>")
+            parts.append("</div>")
         parts.append("</div>")
+
+    if not rendered_any:
+        parts.append("<div class='empty'>还没有可用入口：请检查服务配置，或确认已检测到公网 IPv6。</div>")
+
     parts.append("</div></body></html>")
     return "".join(parts)
-
 
 
 async def _detect_ipv6(iface: str) -> str:
@@ -411,7 +439,7 @@ class CloudflarePagesPlugin(PluginBase):
         slug="cloudflare_pages",
         name="Cloudflare Pages Deploy",
         description="Generate home control panel and deploy to Cloudflare Pages. Port of update_cloudflare.sh.",
-        version="1.1.0",
+        version="1.2.0",
         category="network",
         entrypoint="app.plugins.builtin.cf_pages",
     )
@@ -427,6 +455,8 @@ class CloudflarePagesPlugin(PluginBase):
             "basic_auth_user": "",
             "basic_auth_pass": "",
             "auth_mode": "worker",
+            # v2 structured list; ``services_json`` stays for old configs.
+            "services": [],
             "services_json": "[]",
             "state": {},
         }
@@ -442,7 +472,8 @@ class CloudflarePagesPlugin(PluginBase):
                 "basic_auth_enabled": {"type": "boolean", "title": "Enable Basic Auth"},
                 "basic_auth_user": {"type": "string", "title": "Basic Auth User"},
                 "basic_auth_pass": {"type": "string", "title": "Basic Auth Password"},
-                "services_json": {"type": "string", "title": "Services JSON"},
+                "services": {"type": "array", "title": "Services"},
+                "services_json": {"type": "string", "title": "Services JSON (legacy)"},
             },
         }
 
@@ -459,6 +490,40 @@ class CloudflarePagesPlugin(PluginBase):
             logger.exception("Cloudflare Pages run failed")
             return {"status": "error", "deployed": False, "error": str(exc)}
 
+    async def preview(self, **kwargs: Any) -> dict[str, Any]:
+        """Render the panel exactly as a deploy would, without deploying.
+
+        Accepts unsaved ``services`` / ``iface`` / ``ipv6`` overrides so the
+        editor can show the result of edits that are not saved yet. Nothing
+        is written to the config or to Cloudflare.
+        """
+        raw_services = kwargs.get("services")
+        if raw_services is None:
+            raw_services = kwargs.get("services_json")
+        if raw_services is None:
+            raw_services = self.config.get("services") or self.config.get("services_json")
+
+        services = normalize_services(raw_services)
+        iface = _first_str(kwargs.get("iface"), self.config.get("iface"))
+        # Preview is useful even without a live IPv6: the caller may pass one
+        # so the operator can see how the links will look.
+        ipv6 = _first_str(kwargs.get("ipv6"), self.config.get("preview_ipv6"))
+        detected = False
+        if not ipv6:
+            ipv6 = await _detect_ipv6(iface)
+            detected = bool(ipv6)
+
+        html_doc = _build_html(services, ipv6)
+        return {
+            "status": "ok",
+            "ipv6": ipv6,
+            "ipv6_detected": detected,
+            "services": services,
+            "short_links": redirect_rules(services, ipv6),
+            "services_count": len([s for s in services if s.get("enabled", True) is not False]),
+            "html": html_doc,
+        }
+
     async def _run_impl(self) -> dict[str, Any]:
         token = _first_str(self.config.get("cloudflare_api_token"), self.config.get("cf_api_token"))
         account = _first_str(self.config.get("cloudflare_account_id"), self.config.get("cf_account_id"))
@@ -472,7 +537,7 @@ class CloudflarePagesPlugin(PluginBase):
         if not token or not account:
             return {"status": "failed", "deployed": False, "error": "Missing cloudflare_api_token or cloudflare_account_id"}
 
-        services = _normalize_services(self.config.get("services_json", self.config.get("services")))
+        services = normalize_services(self.config.get("services") or self.config.get("services_json"))
         if not services:
             return {"status": "failed", "deployed": False, "error": "No services configured"}
 
@@ -482,16 +547,25 @@ class CloudflarePagesPlugin(PluginBase):
 
         state = self.config.setdefault("state", {})
         previous_ipv6 = str(state.get("last_ipv6") or "")
-        if previous_ipv6 and previous_ipv6 == current_ipv6:
+        previous_hash = str(state.get("last_content_hash") or "")
+
+        html_doc = _build_html(services, current_ipv6)
+        redirects = redirect_rules(services, current_ipv6)
+        content_hash = hashlib.sha256(
+            (html_doc + "\n--redirects--\n" + "\n".join(redirects)).encode("utf-8")
+        ).hexdigest()
+
+        # Compare the *rendered output*, not just the IPv6: editing a service
+        # used to be silently skipped because the address had not changed.
+        if previous_hash and previous_hash == content_hash:
             return {
                 "status": "skipped",
                 "deployed": False,
-                "reason": "ipv6_unchanged",
+                "reason": "content_unchanged",
                 "ipv6": current_ipv6,
+                "content_hash": content_hash,
                 "services_count": len([x for x in services if x.get("enabled") is not False]),
             }
-
-        html_doc = _build_html(services, current_ipv6)
 
         def _write_deployment_files(outdir_path: str) -> None:
             """Write all deployment files to directory (synchronous)."""
@@ -511,6 +585,10 @@ class CloudflarePagesPlugin(PluginBase):
                     "  Cache-Control: no-store\n"
                 )
             with open(os.path.join(outdir_path, "_redirects"), "w", encoding="utf-8") as f:
+                # Short links first — Pages matches top-down, so `/<slug>` must
+                # come before the catch-all or it would be swallowed by it.
+                for line in redirects:
+                    f.write(line + "\n")
                 f.write("/*    /index.html   200\n")
             with open(os.path.join(outdir_path, "_routes.json"), "w", encoding="utf-8") as f:
                 f.write('{"version": 1, "include": ["/*"], "exclude": []}')
@@ -590,6 +668,7 @@ class CloudflarePagesPlugin(PluginBase):
         elapsed = time.time() - started
         state["last_run"] = datetime.utcnow().isoformat()
         state["last_ipv6"] = current_ipv6
+        state["last_content_hash"] = content_hash
         state["last_deploy_url"] = deploy_url
         state["last_deployment_id"] = str(deployed.get("id") or "")
 
@@ -605,6 +684,8 @@ class CloudflarePagesPlugin(PluginBase):
             "previous_ipv6": previous_ipv6,
             "project_name": project,
             "services_count": len([x for x in services if x.get("enabled") is not False]),
+            "content_hash": content_hash,
+            "short_links": len(redirects),
             "deploy_url": deploy_url,
             "deployment_id": str(deployed.get("id") or ""),
             "files_total": len(files),

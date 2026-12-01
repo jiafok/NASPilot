@@ -73,6 +73,8 @@ class DockerContainerOut(BaseModel):
     ownership: str = ""
     ip_addresses: list[str] = Field(default_factory=list)
     ports: list[str] = Field(default_factory=list)
+    #: Structured published ports: host_ip / host_port / container_port / protocol.
+    published_ports: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class DockerExecRequest(BaseModel):
