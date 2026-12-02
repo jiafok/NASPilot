@@ -50,139 +50,225 @@ def _service_groups(services: list[dict[str, Any]]) -> list[tuple[str, list[dict
     return list(groups.items())
 
 
+def _service_hue(name: str) -> int:
+    """Stable per-service accent hue, so cards are not all the same slate grey.
+
+    Derived from the display name rather than user config: no extra field to
+    maintain, and the colour does not change when an access entry is edited.
+    """
+    digest = hashlib.md5((name or "?").encode("utf-8")).digest()
+    return int(digest[0] * 360 / 256)
+
+
 def _build_html(services: list[dict[str, Any]], ipv6: str) -> str:
     """Render the control panel: one card per service, one chip per access."""
     now_cn = datetime.now().strftime("%Y-%m-%d %H:%M")
     enabled = [s for s in services if s.get("enabled", True) is not False]
     groups = _service_groups(services)
+    total_cards = len(enabled)
 
     parts = [
         "<!doctype html>",
         "<html lang='zh-CN'><head><meta charset='utf-8'>",
         "<meta name='viewport' content='width=device-width,initial-scale=1'>",
+        "<meta name='color-scheme' content='dark'>",
         "<title>家庭 NAS 控制面板</title>",
         "<style>",
         ":root{color-scheme:dark;",
-        "--bg:#0a0e14;--bg2:#0d1420;--panel:#121a26;--panel2:#16202e;",
-        "--border:#20293a;--border-hi:#2f3d55;",
-        "--text:#e8eef7;--sub:#8fa3bb;--faint:#5f7189;",
-        "--accent:#4f9cf9;--accent-dim:rgba(79,156,249,.14);",
-        "--radius:14px;--shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px -12px rgba(0,0,0,.7)}",
+        "--bg:#080b11;--bg2:#0b111b;",
+        "--panel:rgba(255,255,255,.032);--panel-hi:rgba(255,255,255,.055);",
+        "--border:rgba(255,255,255,.075);--border-hi:rgba(255,255,255,.16);",
+        "--text:#e9f0fa;--sub:#93a7c0;--faint:#61748c;",
+        "--accent:#5aa2ff;",
+        "--mono:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace}",
+
         "*{box-sizing:border-box}",
         "html{-webkit-text-size-adjust:100%}",
-        "body{margin:0;min-height:100vh;",
-        "background:radial-gradient(1100px 520px at 12% -10%,#16283f 0%,transparent 60%),",
-        "radial-gradient(900px 460px at 92% 0%,#1b2133 0%,transparent 55%),",
+        "body{margin:0;min-height:100vh;color:var(--text);",
+        "background:",
+        "radial-gradient(900px 460px at 8% -12%,rgba(48,88,150,.28),transparent 62%),",
+        "radial-gradient(820px 420px at 96% -6%,rgba(96,60,160,.20),transparent 58%),",
+        "radial-gradient(700px 500px at 50% 110%,rgba(30,90,140,.14),transparent 60%),",
         "linear-gradient(180deg,var(--bg) 0%,var(--bg2) 100%);",
-        "background-attachment:fixed;color:var(--text);",
+        "background-attachment:fixed;",
         "font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;",
-        "font-size:15px;line-height:1.5}",
+        "font-size:15px;line-height:1.55;",
+        "-webkit-font-smoothing:antialiased}",
 
-        ".wrap{max-width:1120px;margin:0 auto;padding:40px 20px 64px}",
+        ".wrap{max-width:1080px;margin:0 auto;padding:44px 22px 72px}",
 
-        "header{display:flex;align-items:flex-start;justify-content:space-between;",
-        "gap:16px;flex-wrap:wrap;margin-bottom:26px}",
-        "h1{margin:0;font-size:26px;font-weight:650;letter-spacing:-.02em}",
+        # === header ===
+        "header{margin-bottom:30px}",
+        "h1{margin:0;font-size:25px;font-weight:640;letter-spacing:-.021em;",
+        "display:flex;align-items:center;gap:11px}",
+        ".mark{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;",
+        "font-size:14px;font-weight:700;color:#cfe4ff;flex:0 0 auto;",
+        "background:linear-gradient(150deg,#2b4a72,#1a2c45);",
+        "border:1px solid rgba(120,170,240,.30);",
+        "box-shadow:inset 0 1px 0 rgba(180,215,255,.20),0 4px 14px -6px rgba(0,0,0,.8)}",
+        ".meta{display:flex;gap:7px;flex-wrap:wrap;margin-top:13px}",
+        ".tag{display:inline-flex;align-items:center;gap:7px;",
+        "font-size:12px;padding:4px 11px;border-radius:999px;",
+        "border:1px solid var(--border);background:rgba(255,255,255,.032);color:var(--sub)}",
+        ".tag b{color:#a9c0da;font-weight:600;font-variant-numeric:tabular-nums}",
+        ".tag.ip b{font-family:var(--mono);font-size:11px;letter-spacing:-.02em}",
+        ".dot{width:6px;height:6px;border-radius:50%;background:#3ddc97;",
+        "box-shadow:0 0 0 3px rgba(61,220,151,.15)}",
 
-        ".meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}",
-        ".tag{display:inline-flex;align-items:center;gap:6px;",
-        "font-size:12px;padding:4px 10px;border-radius:999px;",
-        "border:1px solid var(--border);background:rgba(255,255,255,.03);color:var(--sub)}",
-        ".tag b{color:#9fb6d0;font-weight:600}",
-        ".dot{width:6px;height:6px;border-radius:50%;background:#34d399;",
-        "box-shadow:0 0 0 3px rgba(52,211,153,.16)}",
-
-        ".toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:18px}",
-        "#q{flex:1 1 220px;min-width:180px;padding:9px 13px;font-size:14px;",
-        "color:var(--text);background:var(--panel);border:1px solid var(--border);",
-        "border-radius:10px;outline:none;transition:border-color .15s,box-shadow .15s}",
+        # === search ===
+        ".toolbar{display:flex;align-items:center;gap:11px;flex-wrap:wrap;margin-bottom:6px}",
+        ".field{position:relative;flex:1 1 240px;min-width:180px;display:flex}",
+        ".field svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);",
+        "width:15px;height:15px;stroke:var(--faint);fill:none;stroke-width:1.9;pointer-events:none}",
+        "#q{width:100%;padding:10px 13px 10px 35px;font-size:14px;color:var(--text);",
+        "background:rgba(255,255,255,.038);border:1px solid var(--border);",
+        "border-radius:11px;outline:none;transition:border-color .15s,box-shadow .15s,background .15s}",
         "#q::placeholder{color:var(--faint)}",
-        "#q:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-dim)}",
-        ".count{font-size:12px;color:var(--faint);white-space:nowrap}",
+        "#q:focus{border-color:rgba(90,162,255,.55);background:rgba(255,255,255,.055);",
+        "box-shadow:0 0 0 3px rgba(90,162,255,.13)}",
+        ".count{font-size:12px;color:var(--faint);white-space:nowrap;",
+        "font-variant-numeric:tabular-nums}",
 
-        ".group{margin:30px 0 12px;display:flex;align-items:center;gap:10px}",
-        ".group-name{font-size:13px;font-weight:600;letter-spacing:.06em;",
-        "text-transform:uppercase;color:#8ea4bf}",
+        # === group ===
+        ".group{margin:34px 0 14px;display:flex;align-items:center;gap:9px}",
+        ".group-name{font-size:11.5px;font-weight:650;letter-spacing:.11em;",
+        "text-transform:uppercase;color:#8ba1bc;white-space:nowrap}",
+        ".group-count{font-size:10.5px;font-weight:600;color:var(--faint);",
+        "border:1px solid var(--border);background:rgba(255,255,255,.045);",
+        "border-radius:999px;padding:0 7px;line-height:17px;",
+        "font-variant-numeric:tabular-nums}",
         ".group::after{content:'';flex:1;height:1px;",
         "background:linear-gradient(90deg,var(--border),transparent)}",
 
-        ".grid{display:grid;gap:12px;",
-        "grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}",
+        # === grid ===
+        ".grid{display:grid;gap:13px;align-items:stretch;",
+        "grid-template-columns:repeat(auto-fill,minmax(252px,1fr))}",
 
-        ".card{position:relative;display:flex;flex-direction:column;",
-        "background:var(--panel);border:1px solid var(--border);",
-        "border-radius:var(--radius);padding:0;overflow:hidden;",
-        "box-shadow:var(--shadow);",
-        "transition:border-color .16s,transform .16s,box-shadow .16s}",
-        ".card:hover{border-color:var(--border-hi);transform:translateY(-2px);",
-        "box-shadow:0 2px 4px rgba(0,0,0,.4),0 16px 32px -16px rgba(0,0,0,.85)}",
-        ".card:focus-within{border-color:var(--accent)}",
-        "/* the whole title area is the primary link */",
-        ".card-main{display:flex;align-items:flex-start;gap:11px;",
-        "padding:15px 15px 13px;text-decoration:none;color:inherit}",
+        # === card ===
+        ".card{--h:210;position:relative;display:flex;flex-direction:column;",
+        "min-height:112px;",
+        "background:linear-gradient(180deg,var(--panel),rgba(255,255,255,.012));",
+        "border:1px solid var(--border);border-radius:15px;overflow:hidden;",
+        "transition:border-color .18s,background .18s,transform .18s,box-shadow .18s}",
+        ".card::before{content:'';position:absolute;top:0;left:0;right:0;height:2px;",
+        "background:linear-gradient(90deg,transparent,hsl(var(--h) 82% 62% / .85),transparent);",
+        "opacity:0;transition:opacity .18s;pointer-events:none}",
+        ".card:hover{transform:translateY(-2px);border-color:var(--border-hi);",
+        "background:linear-gradient(180deg,var(--panel-hi),rgba(255,255,255,.015));",
+        "box-shadow:0 10px 28px -14px rgba(0,0,0,.9)}",
+        ".card:hover::before{opacity:1}",
+        ".card:focus-within{border-color:rgba(90,162,255,.5)}",
+
+        ".card-main{display:flex;align-items:center;gap:12px;",
+        "padding:15px 15px 12px;text-decoration:none;color:inherit}",
         ".card-main:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}",
-        ".initial{flex:0 0 auto;width:34px;height:34px;border-radius:9px;",
-        "display:flex;align-items:center;justify-content:center;",
-        "font-size:15px;font-weight:650;color:#cfe3ff;",
-        "background:linear-gradient(150deg,#1e3554,#16283f);",
-        "border:1px solid #27405f}",
+
+        ".icon{flex:0 0 auto;width:37px;height:37px;border-radius:11px;",
+        "display:grid;place-items:center;font-size:15px;font-weight:700;",
+        "letter-spacing:-.02em;",
+        "color:hsl(var(--h) 92% 85%);",
+        "background:linear-gradient(152deg,hsl(var(--h) 58% 25%),hsl(var(--h) 52% 14%));",
+        "border:1px solid hsl(var(--h) 62% 42% / .5);",
+        "box-shadow:inset 0 1px 0 hsl(var(--h) 90% 78% / .18)}",
+
         ".card-text{min-width:0;flex:1}",
-        ".card-title{font-size:15px;font-weight:600;letter-spacing:-.01em;",
+        ".card-title{display:block;font-size:14.5px;font-weight:600;letter-spacing:-.012em;",
         "white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
-        ".card-sub{font-size:12px;color:var(--faint);margin-top:2px;",
+        ".card-sub{display:block;font-size:11.5px;color:var(--faint);margin-top:1px;",
         "white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+        ".arrow{margin-left:auto;color:var(--faint);display:flex;flex:0 0 auto;",
+        "opacity:0;transform:translateX(-4px);transition:opacity .18s,transform .18s,color .18s}",
+        ".arrow svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2}",
+        ".card:hover .arrow{opacity:1;transform:translateX(0);color:hsl(var(--h) 85% 72%)}",
 
-        ".chips{display:flex;flex-wrap:wrap;gap:6px;",
-        "padding:0 15px 14px;margin-top:auto}",
-        ".chip{display:inline-flex;align-items:center;gap:5px;",
-        "font-size:11.5px;font-weight:500;text-decoration:none;",
-        "padding:4px 9px;border-radius:7px;",
-        "border:1px solid var(--border);color:#a9bdd4;",
-        "background:rgba(255,255,255,.02);",
+        # === single destination: show the resolved target, so the card is not bare ===
+        ".host{padding:0 15px 13px;margin-top:auto;",
+        "font-family:var(--mono);font-size:10.5px;color:var(--faint);",
+        "white-space:nowrap;overflow:hidden;text-overflow:ellipsis;",
+        "letter-spacing:-.02em}",
+
+        ".chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 15px 13px;margin-top:auto}",
+        ".chip{display:inline-flex;align-items:center;gap:6px;",
+        "font-size:12px;font-weight:500;text-decoration:none;",
+        "padding:4px 9px 4px 6px;border-radius:8px;",
+        "border:1px solid var(--border);color:#a7bbd2;",
+        "background:rgba(255,255,255,.025);",
         "transition:background .15s,border-color .15s,color .15s}",
-        ".chip:hover{border-color:var(--accent);color:#fff;background:var(--accent-dim)}",
-        ".chip.primary{border-color:#2c5a92;background:rgba(79,156,249,.16);color:#bcd8ff}",
-        ".chip .k{color:var(--faint);font-size:10px;text-transform:uppercase;",
-        "letter-spacing:.05em}",
+        ".chip:hover{border-color:var(--border-hi);color:#fff;background:rgba(255,255,255,.075)}",
+        ".chip .k{font-size:9px;font-weight:700;letter-spacing:.07em;",
+        "text-transform:uppercase;color:var(--faint);",
+        "background:rgba(255,255,255,.06);border-radius:4px;padding:2px 5px;line-height:1}",
+        ".chip.primary{color:hsl(var(--h) 92% 87%);",
+        "border-color:hsl(var(--h) 70% 58% / .45);",
+        "background:hsl(var(--h) 68% 50% / .16)}",
+        ".chip.primary .k{color:hsl(var(--h) 92% 87%);background:hsl(var(--h) 70% 60% / .22)}",
+        ".chip.primary:hover{background:hsl(var(--h) 68% 50% / .26);border-color:hsl(var(--h) 75% 62% / .65)}",
 
-        ".warn{padding:0 15px 13px;font-size:12px;color:#c98a5a}",
+        # === card with nothing reachable ===
+        ".card.dead{background:repeating-linear-gradient(135deg,",
+        "rgba(255,255,255,.016) 0 10px,rgba(255,255,255,.006) 10px 20px)}",
+        ".card.dead .icon{color:#8a7a63;background:linear-gradient(152deg,#33291c,#231c13);",
+        "border-color:rgba(190,150,100,.32)}",
+        ".card.dead .card-title{color:#c4b49c}",
+        ".card.dead .chips{padding-top:0}",
+        ".warn{display:flex;align-items:center;gap:6px;padding:0 15px 14px;",
+        "font-size:11.5px;color:#c99a68}",
+        ".warn::before{content:'';width:5px;height:5px;border-radius:50%;",
+        "background:#c99a68;flex:0 0 auto}",
 
-        ".empty{margin-top:48px;padding:40px 24px;text-align:center;",
-        "border:1px dashed var(--border);border-radius:var(--radius);color:var(--sub)}",
-        ".empty strong{display:block;color:var(--text);margin-bottom:6px;font-size:15px}",
+        # === empty ===
+        ".empty{margin-top:44px;padding:52px 26px;text-align:center;",
+        "border:1px dashed rgba(255,255,255,.12);border-radius:15px;",
+        "background:rgba(255,255,255,.014);color:var(--sub);font-size:13.5px}",
+        ".empty strong{display:block;color:var(--text);margin-bottom:7px;",
+        "font-size:15px;font-weight:600}",
 
         "@media (max-width:560px){",
-        ".wrap{padding:26px 14px 48px}h1{font-size:21px}",
-        ".grid{grid-template-columns:1fr}.card-main{padding:13px}",
-        ".chips{padding:0 13px 12px}}",
-        "@media (prefers-reduced-motion:reduce){*{transition:none!important}}",
+        ".wrap{padding:26px 14px 52px}h1{font-size:20px}",
+        ".grid{grid-template-columns:1fr;gap:11px}",
+        ".card-main{padding:13px 13px 11px}.host{padding:0 13px 12px}",
+        ".chips{padding:0 13px 12px}.warn{padding:0 13px 13px}",
+        ".group{margin:26px 0 11px}}",
+        "@media (prefers-reduced-motion:reduce){",
+        "*{transition:none!important}.card:hover{transform:none}}",
         "</style></head><body><div class='wrap'>",
 
-        "<header><div>",
-        "<h1>家庭 NAS 控制面板</h1>",
+        # ── header ──
+        "<header>",
+        "<h1><span class='mark' aria-hidden='true'>N</span>家庭 NAS 控制面板</h1>",
         "<div class='meta'>",
-        f"<span class='tag'><i class='dot'></i><b>{len(enabled)}</b> 个服务</span>",
-        f"<span class='tag'>IPv6 <b>{html.escape(ipv6 or '未检测到')}</b></span>",
+        f"<span class='tag'><i class='dot'></i><b>{total_cards}</b> 个服务</span>",
+        f"<span class='tag ip'>IPv6<b>{html.escape(ipv6 or '未检测到')}</b></span>",
         f"<span class='tag'>更新于 {html.escape(now_cn)}</span>",
-        "</div></div></header>",
+        "</div></header>",
     ]
 
-    # Search box only earns its space when the list is long enough to scan.
-    total_cards = len(enabled)
+    # The search box only earns its space once the list is long enough to scan.
     if total_cards >= 4:
         parts.append(
             "<div class='toolbar'>"
+            "<label class='field'>"
+            "<svg viewBox='0 0 24 24' aria-hidden='true'>"
+            "<circle cx='11' cy='11' r='7'/><path d='M16.5 16.5 21 21'/></svg>"
             "<input id='q' type='search' autocomplete='off' "
             "placeholder='搜索服务…' aria-label='搜索服务'>"
+            "</label>"
             f"<span class='count' id='c'>{total_cards} 个服务</span>"
             "</div>"
         )
 
+    arrow = (
+        "<span class='arrow' aria-hidden='true'>"
+        "<svg viewBox='0 0 24 24'><path d='M9 6l6 6-6 6'/></svg></span>"
+    )
+
     rendered_any = False
     for group, items in groups:
         parts.append(
-            f"<div class='group'><span class='group-name'>{html.escape(group)}</span></div>"
-            "<div class='grid'>"
+            "<div class='group'>"
+            f"<span class='group-name'>{html.escape(group)}</span>"
+            f"<span class='group-count'>{len(items)}</span>"
+            "</div><div class='grid'>"
         )
         for service in items:
             name_raw = str(service.get("name") or "未命名")
@@ -193,38 +279,35 @@ def _build_html(services: list[dict[str, Any]], ipv6: str) -> str:
             desc = str(service.get("description") or "")
             sub = html.escape(" · ".join(x for x in (container, desc) if x))
             initial = html.escape(name_raw.strip()[:1].upper() or "?")
-
-            # Disabled services are already filtered out by _service_groups,
-            # so only "nothing reachable" needs a visual state here.
-            cls = "card dead" if not main_url else "card"
             data_name = html.escape(name_raw.lower(), quote=True)
+            hue = _service_hue(name_raw)
 
+            cls = "card dead" if not main_url else "card"
             head = (
-                f"<div class='initial' aria-hidden='true'>{initial}</div>"
-                f"<div class='card-text'><div class='card-title'>{name}</div>"
-                + (f"<div class='card-sub'>{sub}</div>" if sub else "")
-                + "</div>"
+                f"<span class='icon' aria-hidden='true'>{initial}</span>"
+                f"<span class='card-text'><span class='card-title'>{name}</span>"
+                + (f"<span class='card-sub'>{sub}</span>" if sub else "")
+                + "</span>"
+                + (arrow if main_url else "")
             )
 
             if main_url:
                 rendered_any = True
                 safe_main = html.escape(main_url, quote=True)
                 parts.append(
-                    f"<div class='{cls}' data-name='{data_name}'>"
+                    f"<div class='{cls}' style='--h:{hue}' data-name='{data_name}'>"
                     f"<a class='card-main' href='{safe_main}' target='_blank' "
                     f"rel='noopener noreferrer' title='{safe_main}'>{head}</a>"
                 )
             else:
                 parts.append(
-                    f"<div class='{cls}' data-name='{data_name}'>"
+                    f"<div class='{cls}' style='--h:{hue}' data-name='{data_name}'>"
                     f"<div class='card-main'>{head}</div>"
-                    "<div class='warn'>没有可用的访问入口</div>"
                 )
 
             chips = [a for a in accesses if a.get("url")]
-            # A single entry is already the card link; the row only adds value
-            # when it offers a choice of destinations.
-            if len(chips) > 1:
+            if chips and main_url and len(chips) > 1:
+                # Several destinations: give each one its own link.
                 parts.append("<div class='chips'>")
                 for access in chips:
                     chip_cls = "chip primary" if access.get("primary") else "chip"
@@ -237,6 +320,12 @@ def _build_html(services: list[dict[str, Any]], ipv6: str) -> str:
                         f"<span class='k'>{kind}</span>{label}</a>"
                     )
                 parts.append("</div>")
+            elif main_url:
+                # A single destination is the card link itself; showing it as a
+                # bare card looked unfinished, so surface the target instead.
+                parts.append(f"<div class='host'>{html.escape(main_url)}</div>")
+            else:
+                parts.append("<div class='warn'>没有可用的访问入口</div>")
             parts.append("</div>")
         parts.append("</div>")
 
@@ -247,21 +336,28 @@ def _build_html(services: list[dict[str, Any]], ipv6: str) -> str:
             "并确认已检测到公网 IPv6。</div>"
         )
 
-    # Tiny progressive enhancement: filter cards by name. No external assets,
-    # no framework — the panel must work when opened from a phone over IPv6.
+    # Tiny progressive enhancement: filter cards by name. No external assets
+    # and no framework — the panel must work from a phone over IPv6.
     if total_cards >= 4:
         parts.append(
             "<script>(function(){"
             "var q=document.getElementById('q'),c=document.getElementById('c');"
-            "if(!q)return;var all=document.querySelectorAll('.card');"
-            "var n=all.length;"
+            "if(!q)return;var all=document.querySelectorAll('.card'),"
+            "grp=document.querySelectorAll('.group'),n=all.length;"
+            "function sync(){"
+            "for(var g=0;g<grp.length;g++){"
+            "var box=grp[g].nextElementSibling,vis=0;"
+            "if(!box)continue;"
+            "for(var k=0;k<box.children.length;k++){"
+            "if(box.children[k].style.display!=='none')vis++;}"
+            "grp[g].style.display=vis?'':'none';box.style.display=vis?'':'none';}}"
             "q.addEventListener('input',function(){"
             "var v=q.value.trim().toLowerCase(),shown=0;"
             "for(var i=0;i<all.length;i++){"
             "var m=!v||(all[i].getAttribute('data-name')||'').indexOf(v)>=0;"
             "all[i].style.display=m?'':'none';if(m)shown++;}"
             "if(c)c.textContent=v?(shown+' / '+n+' 个服务'):(n+' 个服务');"
-            "});"
+            "sync();});"
             "})();</script>"
         )
 
