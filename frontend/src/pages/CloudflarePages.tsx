@@ -9,40 +9,6 @@ import api from '../utils/api';
 
 const { Text } = Typography;
 
-const DEFAULT_SERVICES: ServiceSpec[] = [
-  {
-    id: 'dsm',
-    name: 'DSM',
-    group: 'NAS 管理',
-    enabled: true,
-    access: [
-      { kind: 'ipv6', label: 'IPv6', port: 5000, ssl: false, path: '', enabled: true, primary: true },
-    ],
-  },
-  {
-    id: 'emby',
-    name: 'Emby',
-    group: '媒体服务',
-    container: 'emby',
-    enabled: true,
-    access: [
-      { kind: 'ipv6', label: 'IPv6', port: 8098, ssl: false, path: '', enabled: true, primary: true },
-      { kind: 'url', label: '外网', url: 'https://emby.protal.cc.cd:2053', enabled: true },
-    ],
-  },
-  {
-    id: 'moviepilot',
-    name: 'MoviePilot',
-    group: '下载影音',
-    container: 'moviepilot',
-    enabled: true,
-    access: [
-      { kind: 'ipv6', label: 'IPv6', port: 3002, ssl: false, path: '', enabled: true, primary: true },
-      { kind: 'url', label: '外网', url: 'https://moviepilot.protal.cc.cd:2053', enabled: true },
-    ],
-  },
-];
-
 /** Legacy JSON/text shapes → structured services, for one-time migration. */
 function toServices(raw: unknown): ServiceSpec[] | undefined {
   if (Array.isArray(raw)) {
@@ -104,7 +70,7 @@ export default function CloudflarePages() {
       resolveDefault: (config) =>
         toServices(config.services) ??
         toServices(config.services_json) ??
-        DEFAULT_SERVICES,
+        [],
     },
   ];
 

@@ -3,7 +3,7 @@ import {
   Alert,
   Button,
   Card,
-  Divider,
+  Collapse,
   Empty,
   Input,
   InputNumber,
@@ -24,11 +24,12 @@ import {
   DeleteOutlined,
   EyeOutlined,
   PlusOutlined,
+  StarOutlined,
   SyncOutlined,
 } from '@ant-design/icons';
 import api from '../utils/api';
 
-const { Text, Paragraph } = Typography;
+const { Text } = Typography;
 
 /** How a service can be opened. Kept in sync with backend cf_pages_access. */
 export type AccessKind = 'ipv6' | 'url' | 'lan' | 'path';
@@ -456,6 +457,8 @@ export default function ServiceAccessEditor({ value, onChange, preview }: Props)
     },
   ];
 
+  const runningNames = new Set(containers.filter((c) => c.running).map((c) => c.name));
+
   return (
     <Card
       size="small"
@@ -508,202 +511,146 @@ export default function ServiceAccessEditor({ value, onChange, preview }: Props)
       )}
 
       {services.length === 0 ? (
-        <Empty description="还没有服务，点「从容器添加」或「手动添加」开始" />
+        <Empty
+          image={Empty.PRESENTED_IMAGE_SIMPLE}
+          description="还没有服务。点「从容器添加」可直接读取已运行容器的端口。"
+        >
+          <Button type="primary" icon={<AppstoreAddOutlined />} onClick={openPicker}>
+            从容器添加
+          </Button>
+        </Empty>
       ) : (
-        <Space direction="vertical" size={12} style={{ width: '100%' }}>
-          {services.map((svc, sIdx) => (
-            <Card
-              key={svc.id || sIdx}
-              size="small"
-              style={{ background: 'rgba(0,0,0,0.02)' }}
-              title={
-                <Space wrap>
-                  <Tag color={svc.enabled === false ? 'default' : 'green'}>
+        <Collapse
+          size="small"
+          items={services.map((svc, sIdx) => {
+            const accesses = svc.access || [];
+            const usable = accesses.filter((a) => a.enabled !== false).length;
+            const ghost = svc.container ? !runningNames.has(svc.container) : false;
+            return {
+              key: String(svc.id || sIdx),
+              label: (
+                <Space size={6} wrap>
+                  <Tag color={svc.enabled === false ? 'default' : 'green'} style={{ marginInlineEnd: 0 }}>
                     {svc.enabled === false ? '停用' : '启用'}
                   </Tag>
-                  <Text strong>{svc.name || '未命名'}</Text>
-                  {svc.container && <Tag color="blue">{svc.container}</Tag>}
-                  <Tag>{svc.group || '其他'}</Tag>
+                  <Text strong delete={svc.enabled === false}>{svc.name || '未命名'}</Text>
+                  <Tag color={usable ? 'blue' : 'red'} style={{ marginInlineEnd: 0 }}>
+                    {usable ? `${usable} 个入口` : '无可用入口'}
+                  </Tag>
+                  <Text type="secondary" style={{ fontSize: 12 }}>{svc.group || '其他'}</Text>
+                  {svc.container && (
+                    <Tag color={ghost ? 'orange' : 'cyan'} style={{ marginInlineEnd: 0 }}>
+                      {ghost ? `${svc.container} 未运行` : svc.container}
+                    </Tag>
+                  )}
                 </Space>
-              }
-              extra={
-                <Space>
-                  <Tooltip title="启用 / 停用">
-                    <Switch
-                      size="small"
-                      checked={svc.enabled !== false}
-                      onChange={(v) => updateService(sIdx, { enabled: v })}
-                    />
-                  </Tooltip>
+              ),
+              extra: (
+                <Space size={4} onClick={(e) => e.stopPropagation()}>
+                  <Switch
+                    size="small"
+                    checked={svc.enabled !== false}
+                    onChange={(v) => updateService(sIdx, { enabled: v })}
+                  />
                   <Popconfirm title="删除这个服务？" onConfirm={() => removeService(sIdx)}>
-                    <Button size="small" danger icon={<DeleteOutlined />} />
+                    <Button size="small" type="text" danger icon={<DeleteOutlined />} />
                   </Popconfirm>
                 </Space>
-              }
-            >
-              <Space wrap size={8} style={{ marginBottom: 10 }}>
-                <Input
-                  addonBefore="名称"
-                  value={svc.name}
-                  onChange={(e) => updateService(sIdx, { name: e.target.value })}
-                  style={{ width: 220 }}
-                />
-                <Input
-                  addonBefore="分组"
-                  value={svc.group}
-                  onChange={(e) => updateService(sIdx, { group: e.target.value })}
-                  style={{ width: 180 }}
-                />
-                <Select
-                  style={{ width: 200 }}
-                  placeholder="绑定容器（可选）"
-                  allowClear
-                  showSearch
-                  value={svc.container || undefined}
-                  onChange={(v) => updateService(sIdx, { container: v || '' })}
-                  options={containers.map((c) => ({ value: c.name, label: c.name }))}
-                />
-                <Input
-                  addonBefore="slug"
-                  placeholder="短链"
-                  value={svc.id}
-                  onChange={(e) => updateService(sIdx, { id: slugify(e.target.value) })}
-                  style={{ width: 170 }}
-                />
-              </Space>
-
-              <Divider style={{ margin: '6px 0 10px' }}>
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  访问入口
-                </Text>
-              </Divider>
-
-              <Space direction="vertical" size={8} style={{ width: '100%' }}>
-                {svc.access.map((a, aIdx) => (
-                  <Space key={aIdx} wrap align="center">
-                    <Select
-                      size="small"
-                      value={a.kind}
-                      style={{ width: 120 }}
-                      onChange={(v) => updateAccess(sIdx, aIdx, { ...newAccess(v as AccessKind), label: KIND_META[v as AccessKind].label })}
-                      options={(Object.keys(KIND_META) as AccessKind[]).map((k) => ({
-                        value: k,
-                        label: KIND_META[k].label,
-                      }))}
-                    />
-
-                    {a.kind === 'url' && (
-                      <Input
-                        size="small"
-                        style={{ width: 340 }}
-                        placeholder="https://emby.example.com:2053"
-                        value={a.url}
-                        onChange={(e) => updateAccess(sIdx, aIdx, { url: e.target.value })}
-                      />
-                    )}
-
-                    {(a.kind === 'ipv6' || a.kind === 'lan') && (
-                      <>
-                        {a.kind === 'lan' && (
-                          <Input
-                            size="small"
-                            style={{ width: 160 }}
-                            placeholder="192.168.1.10"
-                            value={a.host}
-                            onChange={(e) => updateAccess(sIdx, aIdx, { host: e.target.value })}
-                          />
-                        )}
-                        <InputNumber
-                          size="small"
-                          min={0}
-                          max={65535}
-                          placeholder="端口"
-                          value={a.port}
-                          onChange={(v) => updateAccess(sIdx, aIdx, { port: v ?? 0 })}
-                          style={{ width: 100 }}
-                        />
-                        <Select
-                          size="small"
-                          style={{ width: 90 }}
-                          value={a.ssl ? 'https' : 'http'}
-                          onChange={(v) => updateAccess(sIdx, aIdx, { ssl: v === 'https' })}
-                          options={[
-                            { value: 'http', label: 'http' },
-                            { value: 'https', label: 'https' },
-                          ]}
-                        />
-                      </>
-                    )}
-
-                    {(a.kind === 'ipv6' || a.kind === 'lan' || a.kind === 'path') && (
-                      <Input
-                        size="small"
-                        style={{ width: 130 }}
-                        placeholder="/path"
-                        value={a.path}
-                        onChange={(e) => updateAccess(sIdx, aIdx, { path: e.target.value })}
-                      />
-                    )}
-
-                    <Input
-                      size="small"
-                      style={{ width: 110 }}
-                      placeholder="标签"
-                      value={a.label}
-                      onChange={(e) => updateAccess(sIdx, aIdx, { label: e.target.value })}
-                    />
-
-                    <Tooltip title="设为默认打开方式">
-                      <Button
-                        size="small"
-                        type={a.primary ? 'primary' : 'default'}
-                        onClick={() => setPrimary(sIdx, aIdx)}
-                      >
-                        {a.primary ? '默认' : '设为默认'}
-                      </Button>
-                    </Tooltip>
-
-                    <Tooltip title={a.enabled === false ? '已停用' : '启用中'}>
-                      <Switch
-                        size="small"
-                        checked={a.enabled !== false}
-                        onChange={(v) => updateAccess(sIdx, aIdx, { enabled: v })}
-                      />
-                    </Tooltip>
-
-                    <Button size="small" danger icon={<DeleteOutlined />} onClick={() => removeAccess(sIdx, aIdx)} />
-
-                    <Text type="secondary" style={{ fontSize: 11 }}>
-                      {describeAccess(a)}
-                    </Text>
+              ),
+              children: (
+                <>
+                  <Space wrap size={8} style={{ marginBottom: 12 }}>
+                    <Input size="small" addonBefore="名称" value={svc.name}
+                      onChange={(e) => updateService(sIdx, { name: e.target.value })} style={{ width: 200 }} />
+                    <Input size="small" addonBefore="分组" value={svc.group}
+                      onChange={(e) => updateService(sIdx, { group: e.target.value })} style={{ width: 165 }} />
+                    <Select size="small" style={{ width: 175 }} placeholder="绑定容器（可选）" allowClear showSearch
+                      value={svc.container || undefined}
+                      onChange={(v) => updateService(sIdx, { container: v || '' })}
+                      options={containers.map((c) => ({ value: c.name, label: c.running ? c.name : `${c.name}（未运行）` }))} />
+                    <Input size="small" addonBefore="slug" placeholder="短链" value={svc.id}
+                      onChange={(e) => updateService(sIdx, { id: slugify(e.target.value) })} style={{ width: 155 }} />
                   </Space>
-                ))}
 
-                <Space size={4} wrap>
-                  {(Object.keys(KIND_META) as AccessKind[]).map((k) => (
-                    <Button
-                      key={k}
-                      size="small"
-                      type="dashed"
-                      icon={<PlusOutlined />}
-                      onClick={() => addAccess(sIdx, k)}
-                    >
-                      {KIND_META[k].label}
-                    </Button>
-                  ))}
-                </Space>
-              </Space>
-            </Card>
-          ))}
-        </Space>
+                  <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                    {accesses.length === 0 && (
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        还没有访问入口，用下面的按钮添加一个。
+                      </Text>
+                    )}
+                    {accesses.map((a, aIdx) => (
+                      <div key={aIdx} style={{
+                        display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6,
+                        padding: '6px 8px', borderRadius: 6,
+                        background: a.enabled === false ? 'rgba(0,0,0,0.03)' : 'rgba(22,119,255,0.04)',
+                        border: `1px solid ${a.primary ? 'rgba(22,119,255,0.35)' : 'rgba(0,0,0,0.06)'}`,
+                      }}>
+                        <Tag color={KIND_META[a.kind].color} style={{ marginInlineEnd: 0, minWidth: 78, textAlign: 'center' }}>
+                          {KIND_META[a.kind].label}
+                        </Tag>
+
+                        {a.kind === 'url' && (
+                          <Input size="small" style={{ width: 300 }} placeholder="https://emby.example.com:2053"
+                            value={a.url} onChange={(e) => updateAccess(sIdx, aIdx, { url: e.target.value })} />
+                        )}
+
+                        {(a.kind === 'ipv6' || a.kind === 'lan') && (
+                          <>
+                            {a.kind === 'lan' && (
+                              <Input size="small" style={{ width: 145 }} placeholder="192.168.1.10"
+                                value={a.host} onChange={(e) => updateAccess(sIdx, aIdx, { host: e.target.value })} />
+                            )}
+                            <InputNumber size="small" min={0} max={65535} placeholder="端口" value={a.port}
+                              onChange={(v) => updateAccess(sIdx, aIdx, { port: v ?? 0 })} style={{ width: 92 }} />
+                            <Select size="small" style={{ width: 84 }} value={a.ssl ? 'https' : 'http'}
+                              onChange={(v) => updateAccess(sIdx, aIdx, { ssl: v === 'https' })}
+                              options={[{ value: 'http', label: 'http' }, { value: 'https', label: 'https' }]} />
+                          </>
+                        )}
+
+                        {(a.kind === 'ipv6' || a.kind === 'lan' || a.kind === 'path') && (
+                          <Input size="small" style={{ width: 110 }} placeholder="/path" value={a.path}
+                            onChange={(e) => updateAccess(sIdx, aIdx, { path: e.target.value })} />
+                        )}
+
+                        <Input size="small" style={{ width: 92 }} placeholder="标签" value={a.label}
+                          onChange={(e) => updateAccess(sIdx, aIdx, { label: e.target.value })} />
+
+                        <Tooltip title="卡片默认打开这个入口，/<slug> 短链也指向它">
+                          <Button size="small" type={a.primary ? 'primary' : 'text'} icon={<StarOutlined />}
+                            onClick={() => setPrimary(sIdx, aIdx)}>
+                            {a.primary ? '默认' : '设为默认'}
+                          </Button>
+                        </Tooltip>
+
+                        <Switch size="small" checked={a.enabled !== false}
+                          onChange={(v) => updateAccess(sIdx, aIdx, { enabled: v })} />
+
+                        <Button size="small" type="text" danger icon={<DeleteOutlined />}
+                          onClick={() => removeAccess(sIdx, aIdx)} />
+
+                        <Text type="secondary" style={{ fontSize: 11, marginLeft: 'auto' }}>
+                          {describeAccess(a)}
+                        </Text>
+                      </div>
+                    ))}
+
+                    <Space size={4} wrap style={{ marginTop: 2 }}>
+                      {(Object.keys(KIND_META) as AccessKind[]).map((k) => (
+                        <Tooltip key={k} title={KIND_META[k].hint}>
+                          <Button size="small" type="dashed" icon={<PlusOutlined />} onClick={() => addAccess(sIdx, k)}>
+                            {KIND_META[k].label}
+                          </Button>
+                        </Tooltip>
+                      ))}
+                    </Space>
+                  </Space>
+                </>
+              ),
+            };
+          })}
+        />
       )}
-
-      <Paragraph type="secondary" style={{ fontSize: 12, marginTop: 12, marginBottom: 0 }}>
-        IPv6 入口会在每次部署时自动替换成当前公网地址；固定网址（如
-        <Text code>https://emby.protal.cc.cd:2053</Text>）保持不变。每个服务的 slug 会生成
-        <Text code>/slug</Text> 短链，指向默认入口。
-      </Paragraph>
-
       {/* ── container picker ── */}
       <Modal
         title="从容器添加服务"

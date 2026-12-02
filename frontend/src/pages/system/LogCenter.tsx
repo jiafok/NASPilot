@@ -17,17 +17,33 @@ interface LogEntry {
 
 const LEVEL_COLORS: Record<string, string> = { DEBUG: 'default', INFO: 'blue', WARNING: 'orange', ERROR: 'red', CRITICAL: 'magenta' };
 
-const SOURCE_OPTIONS = [
-  { label: '全部', value: '' },
-  { label: '系统', value: 'system' },
-  { label: '调度器', value: 'scheduler' },
-  { label: '任务', value: 'task' },
-  { label: '插件:pt_rss', value: 'pt_rss' },
-  { label: '插件:ddns', value: 'cloudflare_ddns' },
-  { label: '插件:备份', value: 'docker_backup' },
-  { label: '插件:alist', value: 'alist_upload' },
-  { label: '插件:清理', value: 'log_cleanup' },
-];
+/** Human-friendly names; unknown sources fall back to their raw slug. */
+const SOURCE_LABELS: Record<string, string> = {
+  system: '系统',
+  scheduler: '调度器',
+  task: '任务',
+  pt_rss: '插件:PT RSS',
+  alist_upload: '插件:AList 上传',
+  cloudflare_ddns: '插件:Cloudflare DDNS',
+  cloudflare_pages: '插件:Cloudflare Pages',
+  docker_backup: '插件:Docker 备份',
+  log_cleanup: '插件:日志清理',
+  btrfs_cleanup: '插件:Btrfs 清理',
+  rclone_mount: '插件:Rclone 挂载',
+  plugin: '插件框架',
+  english: '英语学习',
+  media: '媒体中心',
+  youtube: 'YouTube（已停用）',
+  websocket: 'WebSocket',
+  notification: '通知中心',
+  auth: '认证',
+  database: '数据库',
+  metrics: '指标',
+  api: 'API',
+};
+
+/** Prefix used by plugins when they log (see _extract_source on the backend). */
+const sourceLabel = (slug: string) => SOURCE_LABELS[slug] || `插件:${slug}`;
 
 export default function LogCenter() {
   const { t } = useTranslation();
@@ -37,6 +53,20 @@ export default function LogCenter() {
   const [source, setSource] = useState<string | undefined>(undefined);
   const [search, setSearch] = useState('');
   const [limit, setLimit] = useState(200);
+  const [sources, setSources] = useState<string[]>([]);
+
+  // Sources are derived from the log file itself, so a newly added plugin
+  // shows up without touching this file.
+  useEffect(() => {
+    api.get('/system/logs/sources')
+      .then((r) => setSources(Array.isArray(r.data?.sources) ? r.data.sources : []))
+      .catch(() => setSources([]));
+  }, []);
+
+  const sourceOptions = [
+    { label: '全部', value: '' },
+    ...sources.map((s) => ({ label: sourceLabel(s), value: s })),
+  ];
 
   const fetchLogs = useCallback(async (showSpinner = false) => {
     if (showSpinner) setLoading(true);
@@ -69,7 +99,7 @@ export default function LogCenter() {
           <Select placeholder={t('logs.level')} allowClear style={{ width: 100 }} value={level} onChange={setLevel}
             options={['DEBUG','INFO','WARNING','ERROR','CRITICAL'].map(l=>({label:l,value:l}))} />
           <Select placeholder={t('logs.source')} allowClear style={{ width: 140 }} value={source} onChange={setSource}
-            options={SOURCE_OPTIONS} />
+            options={sourceOptions} />
           <Button icon={<ReloadOutlined />} onClick={() => fetchLogs(true)}>{t('common.refresh')}</Button>
           <Button icon={<ExportOutlined />}
             onClick={() => window.open('/logs/full', '_blank', 'width=1100,height=800')}>{t('system.fullscreenLogs')}</Button>

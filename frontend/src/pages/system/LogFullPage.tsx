@@ -14,16 +14,31 @@ const LEVEL_OPTIONS = [
   { label: 'ERROR', value: 'ERROR' },
 ];
 
-const SOURCE_OPTIONS = [
-  { label: '全部来源', value: '' },
-  { label: '系统', value: 'system' },
-  { label: '调度器', value: 'scheduler' },
-  { label: '任务', value: 'task' },
-  { label: 'PT RSS', value: 'pt_rss' },
-  { label: 'DDNS', value: 'cloudflare_ddns' },
-  { label: '备份', value: 'docker_backup' },
-  { label: 'AList', value: 'alist_upload' },
-];
+/** Friendly names; unknown sources fall back to the raw slug. */
+const SOURCE_LABELS: Record<string, string> = {
+  system: '系统',
+  scheduler: '调度器',
+  task: '任务',
+  pt_rss: 'PT RSS',
+  alist_upload: 'AList 上传',
+  cloudflare_ddns: 'Cloudflare DDNS',
+  cloudflare_pages: 'Cloudflare Pages',
+  docker_backup: 'Docker 备份',
+  log_cleanup: '日志清理',
+  btrfs_cleanup: 'Btrfs 清理',
+  rclone_mount: 'Rclone 挂载',
+  plugin: '插件框架',
+  english: '英语学习',
+  media: '媒体中心',
+  youtube: 'YouTube（已停用）',
+  websocket: 'WebSocket',
+  notification: '通知中心',
+  auth: '认证',
+  database: '数据库',
+  metrics: '指标',
+  api: 'API',
+};
+const sourceLabel = (slug: string) => SOURCE_LABELS[slug] || slug;
 
 export default function LogFullPage() {
   const [params] = useSearchParams();
@@ -31,6 +46,22 @@ export default function LogFullPage() {
   const [level, setLevel] = useState('');
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(true);
+  const [sources, setSources] = useState<string[]>([]);
+
+  // Derived from the log file, so new plugins appear without a code change.
+  useEffect(() => {
+    const token = getToken();
+    const url = new URL('/api/v1/system/logs/sources', window.location.origin);
+    fetch(url.toString(), { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setSources(Array.isArray(d?.sources) ? d.sources : []))
+      .catch(() => setSources([]));
+  }, []);
+
+  const sourceOptions = [
+    { label: '全部来源', value: '' },
+    ...sources.map((s) => ({ label: sourceLabel(s), value: s })),
+  ];
 
   const fetchLogs = useCallback(async (showSpinner: boolean) => {
     if (showSpinner) setLoading(true);
@@ -61,7 +92,7 @@ export default function LogFullPage() {
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6, flexWrap: 'wrap' }}>
         <Title level={5} style={{ margin: 0, color: '#e0e0e0' }}>📄 原始日志文件</Title>
         <Select size="small" style={{ width: 130 }} value={source || undefined}
-          onChange={(v) => setSource(v || '')} placeholder="来源" options={SOURCE_OPTIONS} />
+          onChange={(v) => setSource(v || '')} placeholder="来源" options={sourceOptions} />
         <Select size="small" style={{ width: 110 }} value={level || undefined}
           onChange={(v) => setLevel(v || '')} placeholder="级别" options={LEVEL_OPTIONS} />
         <Button size="small" icon={<ReloadOutlined />} onClick={() => fetchLogs(true)}>刷新</Button>

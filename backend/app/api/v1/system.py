@@ -67,14 +67,37 @@ LOG_RE = re.compile(
 )
 
 
+#: Logger prefix -> source shown in the log filter. Ordered: first match wins.
+_SOURCE_RULES: tuple[tuple[str, str], ...] = (
+    ("naspilot.scheduler", "scheduler"),
+    ("naspilot.task", "task"),
+    ("naspilot.english", "english"),
+    ("naspilot.media", "media"),
+    ("naspilot.youtube", "youtube"),
+    ("naspilot.websocket", "websocket"),
+    ("naspilot.notification", "notification"),
+    ("naspilot.auth", "auth"),
+    ("naspilot.db", "database"),
+    ("naspilot.metrics", "metrics"),
+    ("naspilot.api", "api"),
+    ("naspilot.plugins", "plugin"),
+)
+
+
 def _extract_source(logger_name: str) -> str:
-    if "plugin" in logger_name:
-        slug = logger_name.replace("naspilot.plugin.", "").replace("naspilot.plugins.", "")
-        return slug  # e.g. "pt_rss", "alist_upload" — no "plugin:" prefix
-    if "scheduler" in logger_name:
-        return "scheduler"
-    if "task" in logger_name:
-        return "task"
+    """Map a logger name to the coarse "source" used by the log filter.
+
+    Everything used to fall through to "system", which folded media, english,
+    websocket and auth into one undifferentiated pile -- that is why only a few
+    tools could be filtered. Each subsystem now gets its own bucket, and a
+    concrete plugin is keyed by its slug so tools filter individually.
+    """
+    name = logger_name or ""
+    if name.startswith("naspilot.plugin."):
+        return name[len("naspilot.plugin."):].split(".")[0] or "plugin"
+    for prefix, source in _SOURCE_RULES:
+        if name.startswith(prefix):
+            return source
     return "system"
 
 
@@ -195,6 +218,36 @@ async def list_logs(
             message=entry["message"],
         ))
     return results
+
+
+@router.get("/logs/sources", summary="Log sources actually present in the log file")
+async def log_sources(user: CurrentUser):
+    """Return every source that has at least one line, newest activity first.
+
+    The filter dropdown used to be a hardcoded list, so plugins added later
+    (Cloudflare Pages, Btrfs cleanup, Rclone mount) could never be selected.
+    Deriving it from the file keeps the UI honest with whatever is running.
+    """
+    log_path = _get_log_path()
+    if not os.path.isfile(log_path):
+        return {"sources": [], "counts": {}, "last_seen": {}}
+
+    def _scan() -> tuple[dict[str, int], dict[str, str]]:
+        counts: dict[str, int] = {}
+        last_seen: dict[str, str] = {}
+        with open(log_path, "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                parsed = _parse_line(line)
+                if parsed is None:
+                    continue
+                src = parsed["source"]
+                counts[src] = counts.get(src, 0) + 1
+                last_seen[src] = parsed["timestamp"]
+        return counts, last_seen
+
+    counts, last_seen = await asyncio.to_thread(_scan)
+    ordered = sorted(counts, key=lambda s: last_seen.get(s, ""), reverse=True)
+    return {"sources": ordered, "counts": counts, "last_seen": last_seen}
 
 
 # ── Raw log file (reads /app/data/logs/naspilot.log) ────────────────────

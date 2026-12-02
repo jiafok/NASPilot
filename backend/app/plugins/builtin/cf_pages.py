@@ -52,92 +52,218 @@ def _service_groups(services: list[dict[str, Any]]) -> list[tuple[str, list[dict
 
 def _build_html(services: list[dict[str, Any]], ipv6: str) -> str:
     """Render the control panel: one card per service, one chip per access."""
-    now_cn = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    now_cn = datetime.now().strftime("%Y-%m-%d %H:%M")
+    enabled = [s for s in services if s.get("enabled", True) is not False]
+    groups = _service_groups(services)
+
     parts = [
         "<!doctype html>",
         "<html lang='zh-CN'><head><meta charset='utf-8'>",
         "<meta name='viewport' content='width=device-width,initial-scale=1'>",
         "<title>家庭 NAS 控制面板</title>",
         "<style>",
-        ":root{--bg:#0b1018;--panel:#0f1520;--accent:#60a5fa;--border:#263041;",
-        "--text:#e6edf3;--sub:#8b949e;--radius:14px}",
+        ":root{color-scheme:dark;",
+        "--bg:#0a0e14;--bg2:#0d1420;--panel:#121a26;--panel2:#16202e;",
+        "--border:#20293a;--border-hi:#2f3d55;",
+        "--text:#e8eef7;--sub:#8fa3bb;--faint:#5f7189;",
+        "--accent:#4f9cf9;--accent-dim:rgba(79,156,249,.14);",
+        "--radius:14px;--shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px -12px rgba(0,0,0,.7)}",
         "*{box-sizing:border-box}",
-        "body{margin:0;background:linear-gradient(180deg,#0b1018 0%,#111827 100%);",
-        "color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial}",
-        ".wrap{max-width:1100px;margin:0 auto;padding:36px 20px}",
-        "h1{margin:0 0 8px;font-size:34px}",
-        ".meta{display:flex;gap:10px;flex-wrap:wrap;color:var(--sub);font-size:13px;margin-bottom:20px}",
-        ".tag{border:1px solid #115e59;background:#064e3b22;border-radius:999px;padding:2px 8px;color:#a7f3d0}",
-        ".group{margin:26px 0 10px;font-size:16px;font-weight:600;color:#cbd5e1}",
-        ".grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}",
-        ".card{background:rgba(255,255,255,.04);border:1px solid var(--border);",
-        "border-radius:var(--radius);padding:14px;box-shadow:0 10px 30px rgba(0,0,0,.28);",
-        "transition:border-color .15s,transform .15s}",
-        ".card:hover{border-color:var(--accent);transform:translateY(-3px)}",
-        ".card-main{display:block;text-decoration:none;color:inherit}",
-        ".card-title{font-size:16px;margin-bottom:4px;font-weight:600}",
-        ".card-sub{font-size:12px;color:var(--sub)}",
-        ".card-url{font-size:11px;color:var(--sub);word-break:break-all;margin-top:2px}",
-        ".chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}",
-        ".chip{text-decoration:none;font-size:12px;padding:3px 9px;border-radius:999px;",
-        "border:1px solid var(--border);color:#cbd5e1;background:rgba(255,255,255,.03)}",
-        ".chip:hover{border-color:var(--accent);color:#fff}",
-        ".chip.primary{border-color:#2563eb;background:#1d4ed822;color:#bfdbfe}",
-        ".empty{color:var(--sub);font-size:14px}",
+        "html{-webkit-text-size-adjust:100%}",
+        "body{margin:0;min-height:100vh;",
+        "background:radial-gradient(1100px 520px at 12% -10%,#16283f 0%,transparent 60%),",
+        "radial-gradient(900px 460px at 92% 0%,#1b2133 0%,transparent 55%),",
+        "linear-gradient(180deg,var(--bg) 0%,var(--bg2) 100%);",
+        "background-attachment:fixed;color:var(--text);",
+        "font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;",
+        "font-size:15px;line-height:1.5}",
+
+        ".wrap{max-width:1120px;margin:0 auto;padding:40px 20px 64px}",
+
+        "header{display:flex;align-items:flex-start;justify-content:space-between;",
+        "gap:16px;flex-wrap:wrap;margin-bottom:26px}",
+        "h1{margin:0;font-size:26px;font-weight:650;letter-spacing:-.02em}",
+
+        ".meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}",
+        ".tag{display:inline-flex;align-items:center;gap:6px;",
+        "font-size:12px;padding:4px 10px;border-radius:999px;",
+        "border:1px solid var(--border);background:rgba(255,255,255,.03);color:var(--sub)}",
+        ".tag b{color:#9fb6d0;font-weight:600}",
+        ".dot{width:6px;height:6px;border-radius:50%;background:#34d399;",
+        "box-shadow:0 0 0 3px rgba(52,211,153,.16)}",
+
+        ".toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:18px}",
+        "#q{flex:1 1 220px;min-width:180px;padding:9px 13px;font-size:14px;",
+        "color:var(--text);background:var(--panel);border:1px solid var(--border);",
+        "border-radius:10px;outline:none;transition:border-color .15s,box-shadow .15s}",
+        "#q::placeholder{color:var(--faint)}",
+        "#q:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-dim)}",
+        ".count{font-size:12px;color:var(--faint);white-space:nowrap}",
+
+        ".group{margin:30px 0 12px;display:flex;align-items:center;gap:10px}",
+        ".group-name{font-size:13px;font-weight:600;letter-spacing:.06em;",
+        "text-transform:uppercase;color:#8ea4bf}",
+        ".group::after{content:'';flex:1;height:1px;",
+        "background:linear-gradient(90deg,var(--border),transparent)}",
+
+        ".grid{display:grid;gap:12px;",
+        "grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}",
+
+        ".card{position:relative;display:flex;flex-direction:column;",
+        "background:var(--panel);border:1px solid var(--border);",
+        "border-radius:var(--radius);padding:0;overflow:hidden;",
+        "box-shadow:var(--shadow);",
+        "transition:border-color .16s,transform .16s,box-shadow .16s}",
+        ".card:hover{border-color:var(--border-hi);transform:translateY(-2px);",
+        "box-shadow:0 2px 4px rgba(0,0,0,.4),0 16px 32px -16px rgba(0,0,0,.85)}",
+        ".card:focus-within{border-color:var(--accent)}",
+        "/* the whole title area is the primary link */",
+        ".card-main{display:flex;align-items:flex-start;gap:11px;",
+        "padding:15px 15px 13px;text-decoration:none;color:inherit}",
+        ".card-main:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}",
+        ".initial{flex:0 0 auto;width:34px;height:34px;border-radius:9px;",
+        "display:flex;align-items:center;justify-content:center;",
+        "font-size:15px;font-weight:650;color:#cfe3ff;",
+        "background:linear-gradient(150deg,#1e3554,#16283f);",
+        "border:1px solid #27405f}",
+        ".card-text{min-width:0;flex:1}",
+        ".card-title{font-size:15px;font-weight:600;letter-spacing:-.01em;",
+        "white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+        ".card-sub{font-size:12px;color:var(--faint);margin-top:2px;",
+        "white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+
+        ".chips{display:flex;flex-wrap:wrap;gap:6px;",
+        "padding:0 15px 14px;margin-top:auto}",
+        ".chip{display:inline-flex;align-items:center;gap:5px;",
+        "font-size:11.5px;font-weight:500;text-decoration:none;",
+        "padding:4px 9px;border-radius:7px;",
+        "border:1px solid var(--border);color:#a9bdd4;",
+        "background:rgba(255,255,255,.02);",
+        "transition:background .15s,border-color .15s,color .15s}",
+        ".chip:hover{border-color:var(--accent);color:#fff;background:var(--accent-dim)}",
+        ".chip.primary{border-color:#2c5a92;background:rgba(79,156,249,.16);color:#bcd8ff}",
+        ".chip .k{color:var(--faint);font-size:10px;text-transform:uppercase;",
+        "letter-spacing:.05em}",
+
+        ".warn{padding:0 15px 13px;font-size:12px;color:#c98a5a}",
+
+        ".empty{margin-top:48px;padding:40px 24px;text-align:center;",
+        "border:1px dashed var(--border);border-radius:var(--radius);color:var(--sub)}",
+        ".empty strong{display:block;color:var(--text);margin-bottom:6px;font-size:15px}",
+
+        "@media (max-width:560px){",
+        ".wrap{padding:26px 14px 48px}h1{font-size:21px}",
+        ".grid{grid-template-columns:1fr}.card-main{padding:13px}",
+        ".chips{padding:0 13px 12px}}",
+        "@media (prefers-reduced-motion:reduce){*{transition:none!important}}",
         "</style></head><body><div class='wrap'>",
+
+        "<header><div>",
         "<h1>家庭 NAS 控制面板</h1>",
-        f"<div class='meta'><span class='tag'>IPv6: [{html.escape(ipv6)}]</span>",
-        f"<span class='tag'>更新时间: {html.escape(now_cn)}</span>",
-        f"<span class='tag'>服务: {len([s for s in services if s.get('enabled', True) is not False])}</span></div>",
+        "<div class='meta'>",
+        f"<span class='tag'><i class='dot'></i><b>{len(enabled)}</b> 个服务</span>",
+        f"<span class='tag'>IPv6 <b>{html.escape(ipv6 or '未检测到')}</b></span>",
+        f"<span class='tag'>更新于 {html.escape(now_cn)}</span>",
+        "</div></div></header>",
     ]
 
+    # Search box only earns its space when the list is long enough to scan.
+    total_cards = len(enabled)
+    if total_cards >= 4:
+        parts.append(
+            "<div class='toolbar'>"
+            "<input id='q' type='search' autocomplete='off' "
+            "placeholder='搜索服务…' aria-label='搜索服务'>"
+            f"<span class='count' id='c'>{total_cards} 个服务</span>"
+            "</div>"
+        )
+
     rendered_any = False
-    for group, items in _service_groups(services):
-        parts.append(f"<div class='group'>{html.escape(group)}</div><div class='grid'>")
+    for group, items in groups:
+        parts.append(
+            f"<div class='group'><span class='group-name'>{html.escape(group)}</span></div>"
+            "<div class='grid'>"
+        )
         for service in items:
-            name = html.escape(str(service.get("name") or "未命名"))
+            name_raw = str(service.get("name") or "未命名")
+            name = html.escape(name_raw)
             accesses = service_accesses(service, ipv6)
             main_url = primary_url(service, ipv6)
-            sub = html.escape(
-                " · ".join(
-                    x for x in (str(service.get("container") or ""), str(service.get("description") or "")) if x
-                )
+            container = str(service.get("container") or "")
+            desc = str(service.get("description") or "")
+            sub = html.escape(" · ".join(x for x in (container, desc) if x))
+            initial = html.escape(name_raw.strip()[:1].upper() or "?")
+
+            # Disabled services are already filtered out by _service_groups,
+            # so only "nothing reachable" needs a visual state here.
+            cls = "card dead" if not main_url else "card"
+            data_name = html.escape(name_raw.lower(), quote=True)
+
+            head = (
+                f"<div class='initial' aria-hidden='true'>{initial}</div>"
+                f"<div class='card-text'><div class='card-title'>{name}</div>"
+                + (f"<div class='card-sub'>{sub}</div>" if sub else "")
+                + "</div>"
             )
 
             if main_url:
                 rendered_any = True
                 safe_main = html.escape(main_url, quote=True)
                 parts.append(
-                    f"<div class='card'><a class='card-main' href='{safe_main}' "
-                    "target='_blank' rel='noopener'>"
-                    f"<div class='card-title'>{name}</div>"
-                    + (f"<div class='card-sub'>{sub}</div>" if sub else "")
-                    + f"<div class='card-url'>{html.escape(main_url)}</div></a>"
+                    f"<div class='{cls}' data-name='{data_name}'>"
+                    f"<a class='card-main' href='{safe_main}' target='_blank' "
+                    f"rel='noopener noreferrer' title='{safe_main}'>{head}</a>"
                 )
             else:
                 parts.append(
-                    f"<div class='card'><div class='card-title'>{name}</div>"
-                    + (f"<div class='card-sub'>{sub}</div>" if sub else "")
-                    + "<div class='card-url'>未配置可用的访问入口</div>"
+                    f"<div class='{cls}' data-name='{data_name}'>"
+                    f"<div class='card-main'>{head}</div>"
+                    "<div class='warn'>没有可用的访问入口</div>"
                 )
 
             chips = [a for a in accesses if a.get("url")]
-            if len(chips) > 1 or (chips and not main_url):
+            # A single entry is already the card link; the row only adds value
+            # when it offers a choice of destinations.
+            if len(chips) > 1:
                 parts.append("<div class='chips'>")
                 for access in chips:
-                    cls = "chip primary" if access.get("primary") else "chip"
+                    chip_cls = "chip primary" if access.get("primary") else "chip"
                     safe = html.escape(access["url"], quote=True)
                     label = html.escape(str(access.get("label") or "打开"))
+                    kind = html.escape(str(access.get("kind") or ""))
                     parts.append(
-                        f"<a class='{cls}' href='{safe}' target='_blank' "
-                        f"rel='noopener' title='{safe}'>{label}</a>"
+                        f"<a class='{chip_cls}' href='{safe}' target='_blank' "
+                        f"rel='noopener noreferrer' title='{safe}'>"
+                        f"<span class='k'>{kind}</span>{label}</a>"
                     )
                 parts.append("</div>")
             parts.append("</div>")
         parts.append("</div>")
 
     if not rendered_any:
-        parts.append("<div class='empty'>还没有可用入口：请检查服务配置，或确认已检测到公网 IPv6。</div>")
+        parts.append(
+            "<div class='empty'><strong>还没有可用的入口</strong>"
+            "请先在 NASPilot 的 Cloudflare Pages 配置里添加服务与访问入口，"
+            "并确认已检测到公网 IPv6。</div>"
+        )
+
+    # Tiny progressive enhancement: filter cards by name. No external assets,
+    # no framework — the panel must work when opened from a phone over IPv6.
+    if total_cards >= 4:
+        parts.append(
+            "<script>(function(){"
+            "var q=document.getElementById('q'),c=document.getElementById('c');"
+            "if(!q)return;var all=document.querySelectorAll('.card');"
+            "var n=all.length;"
+            "q.addEventListener('input',function(){"
+            "var v=q.value.trim().toLowerCase(),shown=0;"
+            "for(var i=0;i<all.length;i++){"
+            "var m=!v||(all[i].getAttribute('data-name')||'').indexOf(v)>=0;"
+            "all[i].style.display=m?'':'none';if(m)shown++;}"
+            "if(c)c.textContent=v?(shown+' / '+n+' 个服务'):(n+' 个服务');"
+            "});"
+            "})();</script>"
+        )
 
     parts.append("</div></body></html>")
     return "".join(parts)
