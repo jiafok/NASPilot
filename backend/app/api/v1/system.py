@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import re
+from collections import deque
 from datetime import datetime
 from typing import Annotated, Any
 
@@ -271,20 +272,30 @@ async def raw_logs(
         return PlainTextResponse(f"Log file not found.\n", status_code=200)
 
     def _read_raw_log() -> str:
-        lines: list[str] = []
+        records: deque[str] = deque(maxlen=limit)
+        current: list[str] = []
+        current_entry: dict[str, Any] | None = None
+
+        def _flush() -> None:
+            if not current or current_entry is None:
+                return
+            if source and current_entry["source"] != source:
+                return
+            if level and current_entry["level"].upper() != level.upper():
+                return
+            records.append("".join(current))
+
         with open(log_path, "r", encoding="utf-8", errors="replace") as f:
             for line in f:
-                stripped = line.strip()
-                if not stripped:
-                    continue
-                if source and source not in stripped:
-                    continue
-                if level and f"[{level.upper()}" not in stripped:
-                    continue
-                lines.append(line)
-                if len(lines) >= limit:
-                    break
-        return "".join(lines[-limit:])
+                parsed = _parse_line(line)
+                if parsed is not None:
+                    _flush()
+                    current = [line]
+                    current_entry = parsed
+                elif current:
+                    current.append(line)
+            _flush()
+        return "".join(reversed(records))
     
     content = await asyncio.to_thread(_read_raw_log)
     return PlainTextResponse(content)

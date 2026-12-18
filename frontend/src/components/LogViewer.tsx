@@ -43,7 +43,7 @@ export default function LogViewer({ source, maxHeight = 400, maxLines = 5000, pl
   const containerRef = useRef<HTMLDivElement>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const pausedBufferRef = useRef<LogLine[]>([]);
-  const userScrolledUpRef = useRef(false);
+  const userScrolledAwayRef = useRef(false);
   // Batch incoming lines to avoid 500+ re-renders during WS buffer replay
   const batchRef = useRef<LogLine[]>([]);
   const batchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -59,27 +59,27 @@ export default function LogViewer({ source, maxHeight = 400, maxLines = 5000, pl
     return lines.filter(l => levelFilter.includes(l.level));
   }, [lines, levelFilter]);
 
-  // Smart auto-scroll: only when user is at the bottom
-  const isAtBottom = useCallback(() => {
+  // Newest entries render at the top. Follow them unless the user has scrolled
+  // into older output.
+  const isAtTop = useCallback(() => {
     const el = containerRef.current;
-    if (!el) return true;
-    return el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+    return !el || el.scrollTop < 60;
   }, []);
 
   const smartScroll = useCallback(() => {
-    if (!userScrolledUpRef.current) {
+    if (!userScrolledAwayRef.current) {
       const el = containerRef.current;
-      if (el) el.scrollTop = el.scrollHeight;
+      if (el) el.scrollTop = 0;
     }
   }, []);
 
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    const handler = () => { userScrolledUpRef.current = !isAtBottom(); };
+    const handler = () => { userScrolledAwayRef.current = !isAtTop(); };
     el.addEventListener('scroll', handler, { passive: true });
     return () => el.removeEventListener('scroll', handler);
-  }, [isAtBottom]);
+  }, [isAtTop]);
 
   const connect = useCallback(() => {
     const token = getToken();
@@ -133,9 +133,8 @@ export default function LogViewer({ source, maxHeight = 400, maxLines = 5000, pl
               batchRef.current = [];
               batchTimerRef.current = null;
               setLines((prev) => {
-                const next = [...prev, ...batch];
-                if (next.length > maxLines) return next.slice(-maxLines);
-                return next;
+                const next = [...batch.slice().reverse(), ...prev];
+                return next.slice(0, maxLines);
               });
               setTimeout(smartScroll, 50);
             }, 100);

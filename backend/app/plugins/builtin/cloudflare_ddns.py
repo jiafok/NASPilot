@@ -321,6 +321,7 @@ class CloudflareDDNSPlugin(PluginBase):
         logger.info("Starting DDNS update, zones=%d", len(zones))
         cf = CloudflareClient(api_token)
         state = self.config.setdefault("state", {})
+        previous_ipv6 = str(state.get("last_ipv6") or "")
         results: list[dict[str, Any]] = []
 
         try:
@@ -380,6 +381,13 @@ class CloudflareDDNSPlugin(PluginBase):
         history.extend(results)
         if len(history) > 50:
             state["history"] = history[-50:]
+
+        if previous_ipv6 and ipv6 and previous_ipv6 != ipv6:
+            await self.notify(
+                title="🌐 IPv6 地址已变化",
+                message=f"Cloudflare DDNS 检测到公网 IPv6 变化\n旧地址: {previous_ipv6}\n新地址: {ipv6}\n更新记录: {updated}",
+                level="warning",
+            )
 
         return {
             "status": "ok",

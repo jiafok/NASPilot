@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Table, Tag, Select, Input, Space, Typography, Button } from 'antd';
+import { Table, Tag, Select, Input, Space, Typography, Button, Grid, List } from 'antd';
 import { ReloadOutlined, SearchOutlined, ExportOutlined, FilterOutlined } from '@ant-design/icons';
 import api from '../../utils/api';
 
@@ -54,6 +54,8 @@ export default function LogCenter() {
   const [search, setSearch] = useState('');
   const [limit, setLimit] = useState(200);
   const [sources, setSources] = useState<string[]>([]);
+  const screens = Grid.useBreakpoint();
+  const isMobile = !screens.md;
 
   // Sources are derived from the log file itself, so a newly added plugin
   // shows up without touching this file.
@@ -114,22 +116,44 @@ export default function LogCenter() {
         <Tag style={{ cursor: 'pointer' }} onClick={() => setLevel(undefined)}>全部</Tag>
       </Space>
 
-      <Table
-        dataSource={logs} rowKey="id" size="small" loading={loading}
-        scroll={{ x: 700 }}
-        pagination={{ defaultPageSize: 200, showSizeChanger: true, pageSizeOptions: [50,100,200,500,1000], showTotal: (total: number) => t('common.items', { count: total }),
-          onChange: (_page: number, pageSize: number) => { if (pageSize !== limit) setLimit(pageSize); } }}
-        columns={[
-          { title: t('common.time'), dataIndex: 'timestamp', width: 170,
-            render: (ts: string) => new Date(ts).toLocaleString('zh-CN', { hour12: false }) },
-          { title: t('logs.level'), dataIndex: 'level', width: 80,
-            render: (l: string) => <Tag color={LEVEL_COLORS[l]||'default'}>{l}</Tag> },
-          { title: t('logs.source'), dataIndex: 'source', width: 130 },
-          { title: 'Logger', dataIndex: 'logger', width: 150, ellipsis: true },
-          { title: t('common.message'), dataIndex: 'message', ellipsis: true,
-            render: (m: string) => <span style={{ fontSize: 12, fontFamily: 'monospace' }}>{m}</span> },
-        ]}
-      />
+      {isMobile ? (
+        <List
+          loading={loading}
+          dataSource={logs}
+          pagination={{ pageSize: 50, showSizeChanger: false }}
+          renderItem={(item) => (
+            <List.Item key={item.id}>
+              <div style={{ width: '100%', minWidth: 0 }}>
+                <Space wrap size={[6, 4]} style={{ marginBottom: 6 }}>
+                  <Tag color={LEVEL_COLORS[item.level] || 'default'} style={{ margin: 0 }}>{item.level}</Tag>
+                  <Typography.Text type="secondary">{new Date(item.timestamp).toLocaleString('zh-CN', { hour12: false })}</Typography.Text>
+                  <Typography.Text strong>{sourceLabel(item.source)}</Typography.Text>
+                </Space>
+                <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowWrap: 'anywhere', fontSize: 12, fontFamily: 'monospace' }}>
+                  {item.message}
+                </div>
+                <Typography.Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 4 }}>{item.logger}</Typography.Text>
+              </div>
+            </List.Item>
+          )}
+        />
+      ) : (
+        <Table
+          dataSource={logs} rowKey="id" size="small" loading={loading}
+          pagination={{ defaultPageSize: 200, showSizeChanger: true, pageSizeOptions: [50,100,200,500,1000], showTotal: (total: number) => t('common.items', { count: total }),
+            onChange: (_page: number, pageSize: number) => { if (pageSize !== limit) setLimit(pageSize); } }}
+          columns={[
+            { title: t('common.time'), dataIndex: 'timestamp', width: 170,
+              render: (ts: string) => new Date(ts).toLocaleString('zh-CN', { hour12: false }) },
+            { title: t('logs.level'), dataIndex: 'level', width: 80,
+              render: (l: string) => <Tag color={LEVEL_COLORS[l]||'default'}>{l}</Tag> },
+            { title: t('logs.source'), dataIndex: 'source', width: 130 },
+            { title: 'Logger', dataIndex: 'logger', width: 150, ellipsis: true },
+            { title: t('common.message'), dataIndex: 'message',
+              render: (m: string) => <span style={{ fontSize: 12, fontFamily: 'monospace', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{m}</span> },
+          ]}
+        />
+      )}
     </div>
   );
 }

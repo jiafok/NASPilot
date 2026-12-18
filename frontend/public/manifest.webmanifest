@@ -2,7 +2,7 @@
   "name": "EnglishFlow · 英语学习",
   "short_name": "EnglishFlow",
   "description": "把真实的英语音频变成可跟读、可点词、可复习的课程。",
-  "start_url": "/m",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",

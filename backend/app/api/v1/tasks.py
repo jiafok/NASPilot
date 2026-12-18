@@ -182,12 +182,12 @@ async def read_task_log(
         return {"task_id": task_id, "task_name": task.name, "lines": [], "message": "No log file yet"}
 
     content = log_file.read_text(encoding="utf-8", errors="replace")
-    all_lines = content.split("\n")
-    last_n = all_lines[-tail:] if len(all_lines) > tail else all_lines
+    all_lines = content.splitlines()
+    newest_first = list(reversed(all_lines[-tail:]))
     return {
         "task_id": task_id,
         "task_name": task.name,
         "log_path": str(log_file),
         "total_lines": len(all_lines),
-        "lines": last_n,
+        "lines": newest_first,
     }

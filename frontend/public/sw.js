@@ -7,8 +7,8 @@
  * response can fill the device up.
  */
 
-const SHELL = 'ef-shell-v1';
-const DATA = 'ef-data-v1';
+const SHELL = 'ef-shell-v3';
+const DATA = 'ef-data-v3';
 const SHELL_ASSETS = ['/', '/m', '/manifest.webmanifest', '/pwa-icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -75,7 +75,7 @@ async function networkFirstJson(request) {
 async function staleWhileRevalidate(request) {
   const cache = await caches.open(SHELL);
   const cached = await cache.match(request);
-  const network = fetch(request)
+  const network = fetch(request, { cache: 'no-cache' })
     .then((response) => {
       if (response.ok) cache.put(request, response.clone());
       return response;

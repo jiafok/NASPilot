@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Form, Input, Select, Switch, InputNumber, Button, Card, Space, Typography, message, Tag, Divider, Table, Collapse } from 'antd';
+import { Form, Input, Select, Switch, InputNumber, Button, Card, Space, Typography, message, Tag, Divider, Table, Collapse, Grid, List } from 'antd';
 import { SaveOutlined, PlayCircleOutlined, ReloadOutlined, ClockCircleOutlined, SettingOutlined, FileTextOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import api from '../utils/api';
@@ -24,6 +24,14 @@ export interface PluginField {
   resolveDefault?: (config: Record<string, any>) => any;
   /** Kept in the submitted payload but not rendered (e.g. legacy cleanup). */
   hidden?: boolean;
+}
+
+interface RunHistoryItem {
+  time: string;
+  status: string;
+  added?: number;
+  summary?: string;
+  error?: string;
 }
 
 interface Props {
@@ -54,9 +62,12 @@ export default function PluginConfigForm({ slug, title, description, fields, onR
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
   const { t } = useTranslation();
+  const screens = Grid.useBreakpoint();
+  const isMobile = !screens.md;
 
-  const runHistory = Array.isArray(instance?.config?.state?.run_history)
-    ? instance.config.state.run_history
+  const runHistory: RunHistoryItem[] = Array.isArray(instance?.config?.state?.run_history)
+    ? [...instance.config.state.run_history]
+        .sort((a: RunHistoryItem, b: RunHistoryItem) => Date.parse(b?.time || '') - Date.parse(a?.time || ''))
     : [];
 
   const normalizeRunStatus = (s: any) => String(s || '').toLowerCase();
@@ -249,7 +260,9 @@ export default function PluginConfigForm({ slug, title, description, fields, onR
           </div>
           <div>
             <Typography.Text type="secondary">最近执行结果</Typography.Text><br />
-            <Typography.Text ellipsis>{latestSummary}</Typography.Text>
+            <Typography.Text style={isMobile ? { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } : undefined} ellipsis={!isMobile}>
+              {latestSummary}
+            </Typography.Text>
           </div>
           <div>
             <Typography.Text type="secondary">成功次数</Typography.Text><br />
@@ -266,7 +279,12 @@ export default function PluginConfigForm({ slug, title, description, fields, onR
 
       {runResult && (
         <Card title="Run Result" style={{ marginBottom: 16 }}>
-          {resultRenderer ? resultRenderer(runResult) : <pre style={{ fontFamily: 'monospace', fontSize: 12, maxHeight: 300, overflow: 'auto' }}>{JSON.stringify(runResult, null, 2)}</pre>}
+          {resultRenderer ? resultRenderer(runResult) : (
+            <pre style={{
+              fontFamily: 'monospace', fontSize: 12, maxHeight: 300, overflow: 'auto',
+              whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowWrap: 'anywhere', margin: 0,
+            }}>{JSON.stringify(runResult, null, 2)}</pre>
+          )}
         </Card>
       )}
 
@@ -277,21 +295,40 @@ export default function PluginConfigForm({ slug, title, description, fields, onR
           key: 'history',
           label: <span><ClockCircleOutlined /> 运行历史 ({runHistory.length})</span>,
           children: runHistory.length > 0 ? (
-            <div style={{ overflowX: 'auto' }}>
+            isMobile ? (
+              <List
+                size="small"
+                dataSource={runHistory}
+                pagination={{ defaultPageSize: 5, showSizeChanger: true, pageSizeOptions: [5, 10, 20, 50] }}
+                renderItem={(item) => (
+                  <List.Item>
+                    <div style={{ width: '100%', minWidth: 0 }}>
+                      <Space wrap style={{ marginBottom: 6 }}>
+                        <Typography.Text strong>{new Date(item.time).toLocaleString('zh-CN', { hour12: false })}</Typography.Text>
+                        <Tag color={isSuccess(item.status) ? 'green' : 'red'}>{item.status}</Tag>
+                        {item.added !== undefined && <Typography.Text type="secondary">新增 {item.added}</Typography.Text>}
+                      </Space>
+                      <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowWrap: 'anywhere', fontFamily: 'monospace', fontSize: 12 }}>
+                        {item.summary || item.error || '-'}
+                      </div>
+                    </div>
+                  </List.Item>
+                )}
+              />
+            ) : (
               <Table
                 dataSource={runHistory}
                 rowKey="time"
                 size="small"
-                scroll={{ x: 700 }}
                 pagination={{ defaultPageSize: 5, showSizeChanger: true, pageSizeOptions: [5, 10, 20, 50], showTotal: (n: number) => t('common.items', { count: n }) }}
                 columns={[
                   { title: 'Time', dataIndex: 'time', width: 170, render: (v: string) => new Date(v).toLocaleString('zh-CN', { hour12: false }) },
-                  { title: 'Status', dataIndex: 'status', width: 80, render: (s: string) => <Tag color={s === 'ok' ? 'green' : 'red'}>{s}</Tag> },
+                  { title: 'Status', dataIndex: 'status', width: 80, render: (s: string) => <Tag color={isSuccess(s) ? 'green' : 'red'}>{s}</Tag> },
                   { title: 'Added', dataIndex: 'added', width: 70 },
-                  { title: 'Summary', dataIndex: 'summary', ellipsis: true },
+                  { title: 'Summary', dataIndex: 'summary', render: (value: string) => <span style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{value}</span> },
                 ]}
               />
-            </div>
+            )
           ) : (
             <Typography.Text type="secondary">暂无运行历史</Typography.Text>
           ),

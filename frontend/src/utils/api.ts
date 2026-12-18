@@ -26,6 +26,8 @@ api.interceptors.request.use((config) => {
  * rejected and the whole session revoked as a suspected leak.
  */
 let refreshing: Promise<string | null> | null = null;
+const GATEWAY_STATUSES = new Set([502, 503, 504, 520, 521, 522, 523, 524]);
+const wait = (milliseconds: number) => new Promise((resolve) => window.setTimeout(resolve, milliseconds));
 
 async function refreshAccessToken(): Promise<string | null> {
   const refreshToken = getRefreshToken();
@@ -52,8 +54,24 @@ api.interceptors.response.use(
       return Promise.reject(err);
     }
     const original = err?.config as
-      | (InternalAxiosRequestConfig & { __retriedWithoutV1?: boolean; __retriedAuth?: boolean })
+      | (InternalAxiosRequestConfig & {
+          __retriedWithoutV1?: boolean;
+          __retriedAuth?: boolean;
+          __transientRetryCount?: number;
+        })
       | undefined;
+
+    const requestMethod = original?.method?.toUpperCase() || 'GET';
+    const isRetryableRequest = ['GET', 'HEAD'].includes(requestMethod) || original?.url?.endsWith('/auth/login');
+    const retryCount = original?.__transientRetryCount ?? 0;
+    const transientFailure = isRetryableRequest && retryCount < 2 && (
+      !err.response || GATEWAY_STATUSES.has(err.response.status)
+    );
+    if (original && transientFailure) {
+      original.__transientRetryCount = retryCount + 1;
+      await wait(350 * original.__transientRetryCount);
+      return api.request(original);
+    }
 
     // Compatibility fallback: some local deployments expose /api/* instead of /api/v1/*
     if (err.response?.status === 405 && original && !original.__retriedWithoutV1) {

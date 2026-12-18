@@ -52,9 +52,13 @@ app.include_router(api_router)
 
 @app.middleware("http")
 async def log_unhandled_exceptions(request: Request, call_next):
-    """Mirror unexpected request exceptions into naspilot.log for UI log center visibility."""
+    """Mirror unexpected request exceptions and keep auth data out of caches."""
     try:
-        return await call_next(request)
+        response = await call_next(request)
+        if request.url.path.startswith(("/api/v1/auth", "/api/auth")):
+            response.headers["Cache-Control"] = "no-store, private"
+            response.headers["Pragma"] = "no-cache"
+        return response
     except Exception:
         logger.exception("Unhandled exception: %s %s", request.method, request.url.path)
         raise
@@ -125,8 +129,16 @@ if os.path.isfile(_index_html):
         if media_type:
             candidate = os.path.join(_frontend_dist, full_path)
             if os.path.isfile(candidate):
-                return FileResponse(candidate, media_type=media_type)
-        return FileResponse(_index_html)
+                return FileResponse(
+                    candidate,
+                    media_type=media_type,
+                    headers={"Cache-Control": "no-store, must-revalidate"},
+                )
+        return FileResponse(
+            _index_html,
+            media_type="text/html",
+            headers={"Cache-Control": "no-store, must-revalidate"},
+        )
 
 else:
     logger.warning(f"Frontend dist NOT found at {_frontend_dist} — SPA disabled")

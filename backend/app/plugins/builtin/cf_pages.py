@@ -899,6 +899,13 @@ class CloudflarePagesPlugin(PluginBase):
             project, len(files), len(to_upload), deploy_url or "-",
         )
 
+        if previous_ipv6 and previous_ipv6 != current_ipv6:
+            await self.notify(
+                title="🌐 IPv6 地址已变化",
+                message=f"Cloudflare Pages 面板已切换到新 IPv6\n旧地址: {previous_ipv6}\n新地址: {current_ipv6}\n部署: {deploy_url or '-'}",
+                level="warning",
+            )
+
         return {
             "status": "ok",
             "deployed": True,
