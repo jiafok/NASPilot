@@ -30,6 +30,7 @@ interface Props {
 
 const LEVELS = ['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'];
 const LEVEL_COLORS: Record<string, string> = { DEBUG: 'default', INFO: 'blue', WARNING: 'orange', ERROR: 'red', CRITICAL: 'magenta' };
+const MAX_PAUSED_BUFFER = 2000;
 
 export default function LogViewer({ source, maxHeight = 400, maxLines = 5000, placeholder, collapsible = false, defaultOpen = false, label, showFilters = true, showOpenWindow = false }: Props) {
   const { t } = useTranslation();
@@ -124,6 +125,9 @@ export default function LogViewer({ source, maxHeight = 400, maxLines = 5000, pl
         };
         if (paused) {
           pausedBufferRef.current.push(line);
+          if (pausedBufferRef.current.length > MAX_PAUSED_BUFFER) {
+            pausedBufferRef.current.splice(0, pausedBufferRef.current.length - MAX_PAUSED_BUFFER);
+          }
         } else {
           // Batch mode: accumulate lines, flush every 100ms
           batchRef.current.push(line);

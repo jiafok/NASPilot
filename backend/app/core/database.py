@@ -142,6 +142,15 @@ async def init_db() -> None:
         ("duration", "INTEGER"),
     ):
         await _add_column_if_missing("media_download_tasks", column, ddl)
+    # Refresh-token rotation grace window (lost-response recovery).
+    # Both columns are additive and nullable, so the rollback is simply to stop
+    # using them: old rows keep working and nothing reads them when
+    # REFRESH_REUSE_GRACE_SECONDS is 0.
+    for column, ddl in (
+        ("replaced_by_id", "INTEGER"),
+        ("grace_used_at", "DATETIME"),
+    ):
+        await _add_column_if_missing("refresh_tokens", column, ddl)
     # Clean up self-referential log spam from previous sqlalchemy.engine INFO feedback loop
     await _cleanup_log_spam()
 

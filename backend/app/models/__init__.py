@@ -93,6 +93,18 @@ class RefreshToken(TimestampMixin, Base):
     #: Free-form label so a user can tell sessions apart later ("iPhone", …).
     device: Mapped[str | None] = mapped_column(String(128))
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: The row that replaced this one during rotation.
+    #:
+    #: ``NULL`` on a still-live token, and on tokens revoked by logout or by a
+    #: compromise sweep. A non-NULL value therefore means "revoked *because it
+    #: was rotated*", which is the only case where the grace window applies: a
+    #: logout must never be undone by replaying the old token.
+    replaced_by_id: Mapped[int | None] = mapped_column(Integer)
+    #: When this token was used to recover a lost rotation response.
+    #:
+    #: Set at most once, so the grace window can never be extended by repeating
+    #: the reuse, and a second replay of the same token is treated as theft.
+    grace_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     user: Mapped["User"] = relationship()
 

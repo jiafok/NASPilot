@@ -55,9 +55,21 @@ async def log_unhandled_exceptions(request: Request, call_next):
     """Mirror unexpected request exceptions and keep auth data out of caches."""
     try:
         response = await call_next(request)
-        if request.url.path.startswith(("/api/v1/auth", "/api/auth")):
+        path = request.url.path
+        if path.startswith(("/api/v1/auth", "/api/auth")):
             response.headers["Cache-Control"] = "no-store, private"
             response.headers["Pragma"] = "no-cache"
+        elif path.startswith("/api/") and "Cache-Control" not in response.headers:
+            # Every API response is user-scoped: it was produced for a specific
+            # bearer token. Without an explicit directive a shared proxy cache is
+            # free to store it and replay it for a different user, and any
+            # intermediate cache that does so grows without bound. `no-store`
+            # also lets the PWA's own Cache Storage be the only persistent copy
+            # (see frontend/public/sw.js), so the two layers cannot disagree.
+            #
+            # Endpoints that intentionally serve revalidatable bytes — media
+            # streams and covers — set their own Cache-Control and are untouched.
+            response.headers["Cache-Control"] = "no-store, private"
         return response
     except Exception:
         logger.exception("Unhandled exception: %s %s", request.method, request.url.path)

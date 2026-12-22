@@ -52,6 +52,28 @@ class Settings(BaseSettings):
     #: long without re-entering a password, which is the whole point: a 24h
     #: access token alone forced a login on the second morning.
     REFRESH_TOKEN_EXPIRE_DAYS: int = 30
+    #: Rotation grace window, in seconds.
+    #:
+    #: Refresh tokens rotate on every use and a rotated token being presented
+    #: again is treated as compromise. That is correct, but it also fires when
+    #: the *response* to a legitimate rotation was lost (a dropped IPv6 tunnel,
+    #: a 502 from the reverse proxy): the client keeps the old token and the
+    #: next attempt looks like theft, which used to sign the user out of every
+    #: device. Within this window a single re-presentation of a token that was
+    #: rotated seconds ago is treated as a lost response instead: logged as a
+    #: security event, allowed exactly once, and measured from the moment of
+    #: rotation — never extended by the reuse itself.
+    #:
+    #: Set to 0 to restore the strict "any reuse revokes everything" behaviour.
+    REFRESH_REUSE_GRACE_SECONDS: int = 60
+    #: Hard ceiling on grace recoveries per user, per hour.
+    #:
+    #: Without a ceiling two contexts that share one refresh token (a lost
+    #: response, an installed PWA and a browser tab) could keep taking the chain
+    #: from each other forever: each recovery revokes the other side's token, and
+    #: the next 401 triggers another recovery. A handful of recoveries per hour
+    #: covers real network trouble; more than that is treated as reuse.
+    REFRESH_GRACE_MAX_PER_HOUR: int = 5
     ALGORITHM: str = "HS256"
 
     # ── Database ───────────────────────────────────────────────────────

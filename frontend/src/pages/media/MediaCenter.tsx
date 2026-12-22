@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Alert,
@@ -397,13 +397,20 @@ export default function MediaCenter({ view = 'subscriptions' }: { view?: MediaVi
   }, [page, pageSize]);
 
   // live progress polling
+  // `subs` is a fresh array on every load, so having it in the dependency list
+  // rebuilt this timer on every render — the 2s poll effectively degraded into
+  // "one request per render". Read the latest value through a ref instead.
+  const subsRef = useRef(subs);
+  useEffect(() => {
+    subsRef.current = subs;
+  }, [subs]);
   useEffect(() => {
     const timer = window.setInterval(() => {
       loadTasks();
-      if (subs.some((s) => s.status === 'syncing')) loadSubs();
+      if (subsRef.current.some((s) => s.status === 'syncing')) loadSubs();
     }, 2000);
     return () => window.clearInterval(timer);
-  }, [loadTasks, loadSubs, subs]);
+  }, [loadTasks, loadSubs]);
 
   // ── derived ─────────────────────────────────────────────────────────
   const stats = useMemo(() => {

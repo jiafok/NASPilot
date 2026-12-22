@@ -7,7 +7,11 @@ import App from './App.tsx'
 
 if (!Capacitor.isNativePlatform() && 'serviceWorker' in navigator && location.protocol !== 'file:') {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
+    // `?v=<build>` gives every build its own shell cache name; without it the
+    // worker reused one `ef-shell-v3` forever and stale `index-<hash>.js`
+    // bundles accumulated in Cache Storage.
+    const version = typeof __APP_BUILD__ === 'string' ? __APP_BUILD__ : 'dev';
+    navigator.serviceWorker.register(`/sw.js?v=${encodeURIComponent(version)}`, { updateViaCache: 'none' })
       .then((registration) => registration.update())
       .catch(() => undefined)
   })

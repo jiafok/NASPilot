@@ -11,6 +11,8 @@ node_modules
 dist
 dist-ssr
 *.local
+# Transpiled auth modules written by frontend/tests/_build-auth-modules.mjs
+.tmp-tests
 
 # Editor directories and files
 .vscode/*
