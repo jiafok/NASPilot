@@ -5,9 +5,9 @@
 
 **状态更新时间：** 2026-12-30
 **主线分支：** `main`
-**最新提交：** 交接提交见 `git log -1 --oneline`（代码基线：`dcc261a` — `fix(auth,pwa): stop spurious logouts and bound browser cache growth`，2026-12-22）
-**同步状态：** 代码基线 `origin/main` 已同步（0 ahead / 0 behind）；推送交接提交后运行 `scripts/handoff-status.ps1` 确认 0/0
-**最近验证：** 后端 `pytest` 116 passed / 3 skipped（42.6s）；前端 `node --test` 24 passed；本机 Docker 容器 `naspilot` 运行正常（healthy，已运行 6 天，端口 8082）
+**最新提交：** `cbbc0f3` — `chore(dev): adopt multi-device sync boundary (hooks, probe, CI gate, docs)`（2026-12-30；上一基线 `dcc261a`）
+**同步状态：** 本地 1 ahead / 0 behind（`cbbc0f3` 待推送）；pre-push 会跑 pytest + npm test + 探针，推送后运行 `scripts/handoff-status.ps1` 确认 0/0
+**最近验证：** 后端 `pytest backend/tests -q` 116 passed / 3 skipped（43.4s）；前端 `cd frontend; npm test` 24 passed；边界探针 `scripts/check_sync_boundary.py` 59 checks passed；pre-commit 实测拦截 `.env` / 凭据字面量 / 机器绝对路径（exit 1）；本机 Docker 容器 `naspilot` 运行正常（healthy，端口 8082）
 
 ---
 
@@ -100,7 +100,10 @@ NASPilot 是面向 NAS / HomeLab 的一站式运维平台：Python FastAPI 后�
 .\.venv\Scripts\python.exe -m pytest backend/tests -q
 
 # 前端：24 tests（约 13 秒）
-node --test frontend/tests/api-refresh.test.mjs frontend/tests/sw-cache.test.mjs
+cd frontend; npm test
+
+# 同步边界静态探针（CI 也跑）
+.\.venv\Scripts\python.exe scripts/check_sync_boundary.py
 
 # 容器健康检查
 docker ps --filter name=naspilot --format "{{.Names}} {{.Status}}"
@@ -150,7 +153,8 @@ docker ps --filter name=naspilot --format "{{.Names}} {{.Status}}"
 
 ## 6. 下一步继续做什么
 
-当前没有已排期的功能任务在分支上；主线已合并并推送。建议按优先级继续：
+主线已落地多设备同步边界（`cbbc0f3`）；下一步建议：
+0. **轮换已泄漏的凭据**（Cloudflare Token / 飞书 secret / AList 与 qB 口令，见“已知风险”）。
 1. 处理上面“已知风险与待办”中与发布相关的项（弱默认密码、交接待办）。
 2. 若要新增功能：先读 `docs/governance/`，更新设计/验收后再改代码。
 3. 每次开始新工作前：先跑第 3 节测试确认基线；完成后更新本文件顶部的“状态更新时间 / 最新提交 / 最近验证”。
