@@ -30,6 +30,7 @@ from app.services.media_center.base import (
     build_provider,
     resolve_options,
 )
+from app.services.media_center.engine import is_retryable_error
 
 logger = logging.getLogger("naspilot.media.queue")
 
@@ -46,6 +47,21 @@ class _Control:
     reason: str = ""  # paused | cancelled
 
 
+def next_retry_delay(error: str | None, attempts_done: int) -> int | None:
+    """Seconds to wait before the next automatic attempt, or None to stop.
+
+    ``attempts_done`` is the attempt that just failed (1-based). Transient
+    failures retry with exponential backoff up to ``MEDIA_MAX_ATTEMPTS``.
+    """
+    max_attempts = max(1, int(settings.MEDIA_MAX_ATTEMPTS or 3))
+    if attempts_done >= max_attempts:
+        return None
+    if not is_retryable_error(error):
+        return None
+    base = max(1, int(settings.MEDIA_RETRY_BACKOFF_SECONDS or 30))
+    return min(base * (2 ** max(0, attempts_done - 1)), 600)
+
+
 class MediaQueueManager:
     """Singleton-ish manager (one instance per process)."""
 
@@ -53,6 +69,7 @@ class MediaQueueManager:
         self._sem: asyncio.Semaphore | None = None
         self._tasks: dict[int, asyncio.Task] = {}
         self._controls: dict[int, _Control] = {}
+        self._retry_timers: dict[int, asyncio.Task] = {}
 
     # ── helpers ───────────────────────────────────────────────────────
     def _semaphore(self) -> asyncio.Semaphore:
@@ -73,11 +90,42 @@ class MediaQueueManager:
         existing = self._tasks.get(task_id)
         if existing and not existing.done():
             return False
+        self.cancel_pending_retry(task_id)
         self._controls[task_id] = _Control()
         task = asyncio.create_task(self._run(task_id))
         self._tasks[task_id] = task
-        task.add_done_callback(lambda t, tid=task_id: self._tasks.pop(tid, None))
+        task.add_done_callback(lambda t, tid=task_id: self._forget(tid, t))
         return True
+
+    def _forget(self, task_id: int, task: asyncio.Task) -> None:
+        # Only forget the slot if it still holds *this* task: an auto-retry
+        # may have published its successor before the old callback runs.
+        if self._tasks.get(task_id) is task:
+            self._tasks.pop(task_id, None)
+
+    def cancel_pending_retry(self, task_id: int) -> bool:
+        """Drop a scheduled auto-retry timer (used by cancel/manual retry)."""
+        timer = self._retry_timers.pop(task_id, None)
+        if timer is None:
+            return False
+        if not timer.done():
+            timer.cancel()
+        return True
+
+    def schedule_retry(self, task_id: int, delay: float) -> None:
+        """Re-submit ``task_id`` after ``delay`` seconds (automatic retry)."""
+        self.cancel_pending_retry(task_id)
+
+        async def _later() -> None:
+            try:
+                await asyncio.sleep(max(0.0, float(delay)))
+            except asyncio.CancelledError:
+                return
+            self._retry_timers.pop(task_id, None)
+            self.submit(task_id)
+
+        timer = asyncio.create_task(_later())
+        self._retry_timers[task_id] = timer
 
     def is_active(self, task_id: int) -> bool:
         task = self._tasks.get(task_id)
@@ -191,6 +239,26 @@ class MediaQueueManager:
                 return
 
             if result.status != "completed":
+                attempts_done = (row.attempts or 0) + 1
+                delay = next_retry_delay(result.error, attempts_done)
+                if delay is not None and not ctl.abort:
+                    # 403 on media data is usually an expired signed URL; a new
+                    # yt-dlp run re-extracts it and succeeds. Re-queue with a
+                    # backoff instead of surfacing a permanent failure.
+                    await self._set(
+                        task_id,
+                        status="pending",
+                        progress=0.0,
+                        speed=None,
+                        eta=None,
+                        error_message=(
+                            f"第 {attempts_done} 次失败，{delay} 秒后自动重试："
+                            f"{result.error or '下载失败'}"
+                        )[:800],
+                        finished_at=None,
+                    )
+                    self.schedule_retry(task_id, delay)
+                    return
                 await self._set(
                     task_id,
                     status="failed",
@@ -208,7 +276,9 @@ class MediaQueueManager:
                 speed=None,
                 eta=None,
                 finished_at=_now(),
-                error_message=None,
+                # A completed task can still carry a warning (e.g. the
+                # subtitle sidecar was lost to a 429). Keep it visible.
+                error_message=(result.error or None)[:800] if result.error else None,
             )
             # A file just landed in the media library, so the English Center
             # should pick it up now instead of waiting for the next poll.
@@ -333,6 +403,9 @@ async def pause_task(task_id: int) -> dict:
 async def cancel_task(task_id: int) -> dict:
     ok = manager.cancel(task_id)
     if not ok:
+        # A task waiting for an automatic retry has no running worker; drop
+        # the timer so it cannot resurrect itself.
+        manager.cancel_pending_retry(task_id)
         await manager._set(task_id, status="cancelled", finished_at=_now())
         return {"status": "cancelled"}
     return {"status": "cancelling"}
@@ -370,12 +443,62 @@ async def retry_task(task_id: int) -> dict:
                 eta=None,
                 error_message=None,
                 finished_at=None,
+                attempts=0,
                 updated_time=_now(),
             )
         )
         await db.commit()
     manager.retry(task_id)
     return {"status": "retrying"}
+
+
+async def recover_stale_tasks() -> int:
+    """Re-queue tasks left in-flight by a previous process.
+
+    A ``downloading``/``processing`` row whose worker died with the container
+    can never finish, and ``_known_ids`` treats those statuses as in-flight —
+    so without this the item would stay stuck forever. Called once from the
+    app lifespan after the database is ready.
+    """
+    in_flight = ("downloading", "processing")
+    async with async_session_factory() as db:
+        result = await db.execute(
+            select(MediaDownloadTask).where(
+                MediaDownloadTask.status.in_(("pending",) + in_flight)
+            )
+        )
+        rows = list(result.scalars().all())
+        for row in rows:
+            if row.status in in_flight:
+                row.status = "pending"
+                row.progress = 0
+                row.speed = None
+                row.eta = None
+                row.error_message = "服务重启导致任务中断，已自动重新排队"
+                row.finished_at = None
+            # Plain `pending` rows lost their worker the same way; they need
+            # no rewrite, only a submit below.
+        paused = await db.execute(
+            update(MediaDownloadTask)
+            .where(MediaDownloadTask.status == "pausing")
+            .values(status="paused", updated_time=_now())
+        )
+        cancelled = await db.execute(
+            update(MediaDownloadTask)
+            .where(MediaDownloadTask.status == "cancelling")
+            .values(status="cancelled", finished_at=_now(), updated_time=_now())
+        )
+        await db.commit()
+        ids = [row.id for row in rows]
+
+    for task_id in ids:
+        manager.submit(task_id)
+    handled = len(ids) + int(paused.rowcount or 0) + int(cancelled.rowcount or 0)
+    if handled:
+        logger.info(
+            "media queue: recovered %d task(s) left in-flight by a restart", handled
+        )
+    return handled
 
 
 async def stats() -> dict:
@@ -400,7 +523,9 @@ __all__ = [
     "cancel_task",
     "enqueue_task",
     "manager",
+    "next_retry_delay",
     "pause_task",
+    "recover_stale_tasks",
     "resume_task",
     "retry_task",
     "stats",

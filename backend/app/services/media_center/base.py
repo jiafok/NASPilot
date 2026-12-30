@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Awaitable, Callable, ClassVar, Protocol
 
+from app.core.config import DEFAULT_MEDIA_SUB_LANGS
+
 
 class SubscriptionLike(Protocol):
     """Duck-typed view of ``MediaSubscription`` (avoids model import cycles)."""
@@ -63,7 +65,7 @@ class DownloadOptions:
     number_prefix: bool = False
     rate_limit: str | None = None
     proxy: str | None = None        # fully resolved proxy URL (None = direct)
-    sub_langs: str = "en,en-US,en-GB,zh,zh-CN,zh-Hans,zh-Hant,ai-zh"
+    sub_langs: str = DEFAULT_MEDIA_SUB_LANGS
     write_subs: bool = True
     write_thumbnail: bool = True
 
@@ -120,6 +122,17 @@ class SubscriptionProvider(ABC):
         if any(k in low for k in ("/@", "/channel/", "/c/", "/user/", "/space/", "/artist/", "/feed")):
             return "channel"
         return "video"
+
+    # ── Subtitle language strategy ─────────────────────────────────────
+    @classmethod
+    def adjust_sub_langs(cls, configured: str) -> str:
+        """Return the ``--sub-langs`` value this source should receive.
+
+        Most sources take the configured codes literally. YouTube overrides
+        this because a plain non-English code (``zh-Hans``) resolves to an
+        on-demand *translation* that YouTube answers with HTTP 429.
+        """
+        return configured
 
     # ── Discovery ──────────────────────────────────────────────────────
     @abstractmethod
@@ -197,6 +210,9 @@ def resolve_options(subscription: SubscriptionLike) -> DownloadOptions:
     from app.core.config import settings
     from app.services.media_center.network import resolve_proxy
 
+    configured = (settings.MEDIA_SUB_LANGS or "").strip() or DEFAULT_MEDIA_SUB_LANGS
+    provider_cls = get_provider_class(getattr(subscription, "provider", "") or "")
+    sub_langs = provider_cls.adjust_sub_langs(configured) if provider_cls else configured
     mode = getattr(subscription, "media_mode", None)
     if mode not in ("video", "audio", "both"):
         mode = "audio" if getattr(subscription, "audio_only", False) else "video"
@@ -210,7 +226,7 @@ def resolve_options(subscription: SubscriptionLike) -> DownloadOptions:
         number_prefix=bool(getattr(subscription, "number_prefix", False)),
         rate_limit=(getattr(subscription, "rate_limit", None) or None),
         proxy=resolve_proxy(subscription),
-        sub_langs=settings.MEDIA_SUB_LANGS,
+        sub_langs=sub_langs,
         # Always on: a lesson without its sidecar subtitle and thumbnail is a
         # lesson the English player cannot use (no transcript to tap, no cover).
         write_subs=True,

@@ -16,7 +16,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.core.config import settings
+from app.core.config import DEFAULT_MEDIA_SUB_LANGS, settings
 from app.services.media_center import ytdlp_core as _yt
 
 logger = logging.getLogger("naspilot.media.engine")
@@ -123,6 +123,11 @@ def build_download_args(
         "--no-playlist",
         "--retries", "3",
         "--fragment-retries", "3",
+        # yt-dlp fetches subtitles *before* the video and aborts the whole
+        # run when one of them fails. A sidecar error (YouTube answers a
+        # burst of subtitle requests with HTTP 429) must not throw the
+        # media away, so keep going and let the provider report the gap.
+        "--ignore-errors",
         # resume partial downloads (断点续传)
         "--continue",
         # Last-resort cap only: the output template already truncates the
@@ -147,7 +152,10 @@ def build_download_args(
         args += [
             "--write-subs",
             "--write-auto-subs",
-            "--sub-langs", opts.sub_langs or "en,en-US,en-GB,zh,zh-CN,zh-Hans,zh-Hant,ai-zh",
+            "--sub-langs", opts.sub_langs or DEFAULT_MEDIA_SUB_LANGS,
+            # Be gentle between subtitle requests; they are the first thing
+            # YouTube rate-limits (429).
+            "--sleep-subtitles", "1",
             # Bilibili's AI track and many JSON subtitle formats are not SRT.
             "--convert-subs", "srt",
         ]
@@ -639,10 +647,55 @@ def network_hint(text: str | None, provider: str | None = None) -> str | None:
     if "http error 429" in lowered or "too many requests" in lowered:
         return f"{name} 限流（429），请稍后重试或降低同步频率"
     if "http error 403" in lowered:
-        return f"{name} 拒绝访问（403），可能需要 cookies 或代理"
+        return (
+            f"{name} 拒绝访问（403），通常是签名链接已过期，重试即可成功；"
+            "若持续失败请配置 cookies 或代理"
+        )
     if "sign in to confirm" in lowered or "login required" in lowered:
         return f"{name} 要求登录验证，请配置 cookies"
     return None
+
+
+_RETRYABLE_MARKERS = (
+    "http error 403",
+    "http error 429",
+    "too many requests",
+    "http error 500",
+    "http error 502",
+    "http error 503",
+    "http error 504",
+    "timed out",
+    "timeout",
+    "connection reset",
+    "connection refused",
+    "connection aborted",
+    "remotedisconnected",
+    "ssl",
+    "unexpected_eof",
+    "unable to download api page",
+    "unable to download webpage",
+    "failed to resolve",
+    "temporary failure in name resolution",
+    "network is unreachable",
+    "content too short",
+)
+
+
+def is_retryable_error(text: str | None) -> bool:
+    """True when a failure is likely transient (a fresh run may succeed).
+
+    yt-dlp re-extracts signed media URLs on each run, so an expired URL (403),
+    a throttle (429) or a dropped connection all recover on retry. Permanent
+    problems (sign-in wall, missing video, bad URL) must not burn attempts.
+    """
+    lowered = (text or "").lower()
+    if not lowered:
+        return False
+    if "下载超时" in lowered:
+        return False
+    if "sign in to confirm" in lowered or "login required" in lowered:
+        return False
+    return any(marker in lowered for marker in _RETRYABLE_MARKERS)
 
 
 def error_message(text: str | None, provider: str | None = None, *, prefix: str = "获取内容失败") -> str:
@@ -686,6 +739,7 @@ __all__ = [
     "ffmpeg_installed",
     "http_download",
     "is_processing_line",
+    "is_retryable_error",
     "network_hint",
     "parse_progress_line",
     "pick_output",

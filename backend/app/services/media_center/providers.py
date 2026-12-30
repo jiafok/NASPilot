@@ -88,6 +88,20 @@ def _entry_title(entry: dict[str, Any], media_id: str) -> str:
     return media_id
 
 
+def _subtitle_sidecar_present(primary: str | None) -> bool:
+    """True when a ``<stem>.<lang>.srt`` sits next to the media file."""
+    if not primary:
+        return False
+    folder = os.path.dirname(primary)
+    stem = os.path.splitext(os.path.basename(primary))[0]
+    prefix = stem + "."
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return False
+    return any(n.startswith(prefix) and n.endswith(".srt") for n in names)
+
+
 def _parse_date(entry: dict[str, Any]) -> datetime | None:
     for key in ("timestamp", "release_timestamp"):
         value = entry.get(key)
@@ -364,6 +378,18 @@ class YtDlpProvider(SubscriptionProvider):
             sidecars_lost = reason
 
         primary = engine.pick_output(result.files, audio_only=audio_only)
+        if (
+            sidecars_lost is None
+            and options.write_subs
+            and primary
+            and not _subtitle_sidecar_present(primary)
+        ):
+            # The media landed but no .srt did. With --ignore-errors a
+            # subtitle failure (HTTP 429, login wall, no track) is a
+            # warning rather than a failed task, so surface it here.
+            sidecars_lost = (
+                "未能获取字幕（来源限流 429 / 需要登录 / 该视频没有字幕轨）；视频已保存，可稍后重试"
+            )
         extras: list[str] = []
 
         # ``both``: keep the video and derive a same-name audio track.
@@ -411,6 +437,39 @@ class YoutubeProvider(YtDlpProvider):
         "https://www.youtube.com/playlist?list=…",
         "https://youtu.be/…",
     )
+
+    @classmethod
+    def adjust_sub_langs(cls, configured: str) -> str:
+        """Keep English as configured; ask only for the *original* of the rest.
+
+        YouTube lists on-demand auto-*translations* for ~100 languages. A
+        plain code such as ``zh-Hans`` resolves to that translation on an
+        English video, each one is a separate request, and YouTube answers a
+        burst of them with HTTP 429 — it aborted every download with
+        ``Unable to download video subtitles for 'zh-Hans': HTTP Error 429``.
+        The original track is listed as ``<lang>-orig``; requesting only
+        that keeps a Chinese-original video's captions while never touching
+        the translation endpoint.
+        """
+        codes = [code.strip() for code in (configured or "").split(",") if code.strip()]
+        out: list[str] = []
+        for code in codes:
+            # A wildcard (`en.*`, `zh-.*`) is a regex: on YouTube it matches every
+            # auto-translated track and is exactly what triggers the 429 flood.
+            # Keep only the base code.
+            if "*" in code:
+                code = code.split("*", 1)[0].rstrip(".-")
+                if not code:
+                    continue
+            if code.endswith("-orig"):
+                out.append(code)
+                continue
+            head = code.split("-")[0].lower()
+            if head.startswith("en"):
+                out.append(code)
+                continue
+            out.append(f"{code}-orig")
+        return ",".join(dict.fromkeys(out))
 
     def _item_url(self, media_id: str) -> str:
         return f"https://www.youtube.com/watch?v={media_id}"

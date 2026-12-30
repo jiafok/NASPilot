@@ -66,7 +66,16 @@ class MyProvider(YtDlpProvider):        # 复用 yt-dlp 实现
 
 * 视频清晰度：`480 / 720 / 1080 / 0=原画`
 * 音频格式：`mp3`（有损）/ `best`（**零转码**，保留原始 Opus/AAC）/ `m4a` / `opus` / `flac`
-* 字幕：`--write-auto-sub --sub-langs en.* --convert-subs srt`
+* 字幕：`--write-subs --write-auto-subs --sub-langs <MEDIA_SUB_LANGS> --convert-subs srt`
+* 字幕失败不拖垮视频：传了 `--ignore-errors`，单条字幕轨失败（限流 429 / 需要登录）只会
+  留下一条警告（任务仍是 `completed`，`error_message` 里写明字幕缺失）
+* YouTube 语言改写：非英文代码会被改成 `-orig`（原文轨）。例如 `zh-Hans` → `zh-Hans-orig`，
+  因为英语视频上的 `zh-Hans` 是 YouTube 现生成的**翻译**字幕，抓取会被 429；含 `*` 的
+  正则（`en.*`）也会被裁成基础码（`en`），否则会匹配上百条自动翻译轨
+
+> **429 教训（2026-12-30）**：默认列表里带 `zh-Hans` 时，英语视频的任务会全部失败，
+> 因为 yt-dlp 是**先下载字幕再下载视频**，一条翻译字幕失败就把整个任务终止。
+> 现场证据：任务失败但目录里只有 `.en.vtt`。
 * 封面：`--write-thumbnail --convert-thumbnails jpg`
 * 断点续传：`--continue`（暂停后「继续」会接着上次进度）
 
@@ -112,6 +121,10 @@ services:
   * **重试**：重置进度重新下载
 * 并发：`MEDIA_MAX_CONCURRENT`（默认 2 个同时下载）
 * 限速：每次订阅可设 `rate_limit`（如 `5M`、`500K`），透传 `--limit-rate`
+* 自动重试：瞬时失败（403 签名过期 / 429 / 5xx / 网络中断）会按退避重新排队，
+  直到 `MEDIA_MAX_ATTEMPTS`；永久错误（需要登录、视频不存在、下载超时）不重试
+* 重启恢复：进程退出时处于 `downloading` / `processing` 的任务会在下次启动
+  （依赖检测通过后）自动重新排队，不会永远卡住
 
 ## 7. REST API
 
@@ -186,10 +199,12 @@ services:
 | `MEDIA_AUDIO_DIR` | `/Media/Audio` | 音频根目录 |
 | `MEDIA_DEFAULT_VIDEO_HEIGHT` | `480` | 默认清晰度上限（0=原画） |
 | `MEDIA_AUDIO_QUALITY` | `0` | 有损编码质量（copy 模式忽略） |
-| `MEDIA_SUB_LANGS` | `en.*` | 字幕语言 |
+| `MEDIA_SUB_LANGS` | `en,en-US,en-GB,zh,zh-CN,zh-Hans,zh-Hant,ai-zh` | 字幕语言（**精确代码**，不要写 `en.*`：它是正则，会命中所有自动翻译轨并触发 429） |
+| `MEDIA_MAX_CONCURRENT` | `2` | 同时下载数 |
+| `MEDIA_MAX_ATTEMPTS` | `3` | 单个任务自动重试次数上限（1 = 关闭自动重试） |
+| `MEDIA_RETRY_BACKOFF_SECONDS` | `30` | 首次自动重试等待秒数，每次翻倍，最高 600 秒 |
 | `MEDIA_SCAN_LIMIT` | `100` | 每次扫描条目上限 |
 | `MEDIA_MAX_PER_SYNC` | `20` | 每次同步最多新下载数 |
-| `MEDIA_MAX_CONCURRENT` | `2` | 同时下载数 |
 | `MEDIA_PROXY_URL` | 空 | `network_mode=system` 时的默认代理 |
 | `MEDIA_RETENTION_DAYS` | `30` | 已结束任务清理天数 |
 
@@ -208,7 +223,6 @@ services:
 | 旧模块遇到非 YouTube 行 | 直接跳过（DEBUG 日志），不再报「尚未实现」 |
 
 ## 12. 排障
-
 
 1. `GET /health/media` 或 UI「网络检测」：区分「API 通但 CDN 不通」（需代理）与依赖缺失。
    网络检测是**按来源（provider）**做的，失败信息会明确写清是哪个来源，不会把

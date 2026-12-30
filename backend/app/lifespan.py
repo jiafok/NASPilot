@@ -68,6 +68,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     await migrate_legacy_youtube()
     await sync_all_schedules()
 
+
     # Start real-time metrics collector
     from app.core.metrics import start_collector
     start_collector()
@@ -83,9 +84,17 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     # Media Subscription Center — detect yt-dlp/ffmpeg (auto-installs yt-dlp
     # when missing). Runs in the background so a slow pip never blocks boot.
+    # Stale tasks are re-queued *after* that, so a missing yt-dlp cannot turn
+    # every recovered task into a permanent failure.
     import asyncio
 
-    _startup_tasks.add(asyncio.create_task(ensure_dependencies()))
+    async def _media_startup() -> None:
+        await ensure_dependencies()
+        from app.services.media_center.queue import recover_stale_tasks
+
+        await recover_stale_tasks()
+
+    _startup_tasks.add(asyncio.create_task(_media_startup()))
 
     yield
 

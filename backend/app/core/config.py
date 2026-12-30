@@ -29,6 +29,14 @@ _SECRET_KEY_FILENAME = "secret_key"
 #: Minimum acceptable length for a provided key.
 _MIN_SECRET_LEN = 16
 
+#: Default subtitle languages for the Media Download Center (yt-dlp ``--sub-langs``).
+#: Exact codes only — never ``en.*``: yt-dlp reads each entry as a regex, so ``en.*``
+#: also matches every auto-translated track (en-de, en-fr, …). YouTube answers such a
+#: burst with HTTP 429. On top of that ``YoutubeProvider.adjust_sub_langs`` narrows
+#: the non-English codes to their ``-orig`` (original) form, because a plain
+#: ``zh-Hans`` resolves to an on-demand *translation* on an English video.
+DEFAULT_MEDIA_SUB_LANGS = "en,en-US,en-GB,zh,zh-CN,zh-Hans,zh-Hant,ai-zh"
+
 
 class Settings(BaseSettings):
     """Global application settings loaded from .env or environment variables."""
@@ -132,10 +140,15 @@ class Settings(BaseSettings):
     #: regex, so `en.*` also matches every auto-translated track (en-de,
     #: en-fr, …). YouTube answers that flood with HTTP 429 and the whole
     #: download fails. `ai-zh` is Bilibili's AI subtitle track.
-    MEDIA_SUB_LANGS: str = "en,en-US,en-GB,zh,zh-CN,zh-Hans,zh-Hant,ai-zh"
+    MEDIA_SUB_LANGS: str = DEFAULT_MEDIA_SUB_LANGS
     MEDIA_SCAN_LIMIT: int = 100
     MEDIA_MAX_PER_SYNC: int = 20
     MEDIA_MAX_CONCURRENT: int = 2
+    #: Per-task attempt budget for transient failures (HTTP 403/429/5xx,
+    #: network drop). 1 disables automatic retry.
+    MEDIA_MAX_ATTEMPTS: int = 3
+    #: First automatic-retry delay in seconds; doubles per attempt, capped at 600s.
+    MEDIA_RETRY_BACKOFF_SECONDS: int = 30
     MEDIA_RATE_LIMIT: str = ""            # global default, e.g. "5M"
     MEDIA_PROXY_URL: str = ""             # default proxy for network_mode=system
     MEDIA_DEFAULT_SCHEDULE: str = "every_6h"
