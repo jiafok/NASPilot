@@ -97,6 +97,47 @@ def _format_selector(opts) -> str:
     return "bestvideo+bestaudio/best"
 
 
+#: yt-dlp has understood ``--js-runtimes`` since 2025; this is the first
+#: release that knows the flag, so an older binary must not be handed it.
+_NODE_MIN_MAJOR = 22
+
+
+def _node_version_major(path: str) -> int | None:
+    """Major version of a ``node`` executable, or ``None`` if unusable."""
+    import subprocess
+
+    try:
+        proc = subprocess.run(
+            [path, "--version"], capture_output=True, text=True, timeout=5
+        )
+    except Exception:
+        return None
+    out = (proc.stdout or "").strip().lstrip("v")
+    head = out.split(".", 1)[0]
+    return int(head) if head.isdigit() else None
+
+
+def _js_runtimes() -> list[str]:
+    """``--js-runtimes`` values to pass, in priority order.
+
+    YouTube's JS challenge needs a *supported* runtime: yt-dlp 2026.x accepts
+    deno (default) or node>=22 (bun>=1.2.11, quickjs>=2023-12-09). The image
+    ships none by default — enable one with ``WITH_NODE=true`` or
+    ``MEDIA_JS_RUNTIMES``. Auto-detecting ``node`` keeps a preinstalled binary
+    working without extra config; the version check avoids handing yt-dlp a
+    runtime it reports as "unsupported" (node 20 is ignored by yt-dlp 2026.x).
+    """
+    configured = [x.strip() for x in (settings.MEDIA_JS_RUNTIMES or "").split(",") if x.strip()]
+    if configured:
+        return configured
+    node = shutil.which("node")
+    if node:
+        major = _node_version_major(node)
+        if major is not None and major >= _NODE_MIN_MAJOR:
+            return [f"node:{node}"]
+    return []
+
+
 def build_download_args(
     url: str,
     outtmpl: str,
@@ -167,7 +208,15 @@ def build_download_args(
         # Bilibili serves most subtitles (and anything above 360p) only to a
         # logged-in session; the setting existed but was never used, so the
         # download silently got the anonymous version.
+        #
+        # YouTube also needs this once its anti-bot gate trips
+        # ("Sign in to confirm you're not a bot"): the gate is per exit IP,
+        # so it hits every video on that proxy until a signed-in cookie jar
+        # is supplied.
         args += ["--cookies", cookies]
+
+    for runtime in _js_runtimes():
+        args += ["--js-runtimes", runtime]
 
     if effective == "audio":
         args += [
