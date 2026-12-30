@@ -40,7 +40,7 @@ LEVELS: tuple[str, ...] = ("A1", "A2", "B1", "B2", "C1", "C2")
 #: ``lessons.features`` so an incremental scan can tell a row produced by an
 #: older algorithm from a current one and re-measure it — otherwise tuning the
 #: thresholds would silently leave the whole library on the old scale.
-TAXONOMY_VERSION = 4
+TAXONOMY_VERSION = 5
 
 #: CEFR → the coarse label the old UI used.
 LEVEL_TO_DIFFICULTY = {

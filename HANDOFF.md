@@ -5,9 +5,9 @@
 
 **状态更新时间：** 2026-12-30
 **主线分支：** `main`
-**最新提交：** `41df549` — `fix(media): retry transient 403/429 failures and recover stale tasks on boot`（2026-12-30；此前 `28f4ee6`）
+**最新提交：** 待提交（字幕 A/B 说话人 parity 修复，见 `backend/app/services/english/subtitles.py`；此前 `4fb00d8`）
 **同步状态：** 本地 3 ahead / 0 behind；push 后运行 `scripts/handoff-status.ps1` 确认 0/0
-**最近验证：** 后端 `pytest backend/tests -q` 137 passed / 3 skipped（46.0s）；前端 `cd frontend; npm test` 24 passed；边界探针 59 checks passed；容器内已用 6 个 403 任务实测自动重试：3 个首试成功、3 个第一次 403 后 30 秒自动重试成功（attempts=2），重启恢复 2 个卡死 processing 任务并成功下载
+**最近验证：** 后端 `pytest backend/tests -q` 142 passed / 3 skipped；前端 `cd frontend; npm test` 24 passed；边界探针 59 checks passed；字幕说话人修复后在容器内触发全量重扫 149 课时并核对 transcripts 的 `spk` 序列：60/60 文件首个块无 None、双标记 parity 翻转已消除
 
 ---
 

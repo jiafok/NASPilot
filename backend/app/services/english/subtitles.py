@@ -298,7 +298,9 @@ def normalize(segments: list[Segment]) -> list[Segment]:
     buf_end = 0
     buf: list[str] = []
     buf_turn: int = -1
-    turn = -1  # -1 = no speaker markers seen yet
+    #: No markers in this file at all → every block stays unlabelled.
+    has_markers = any(">>" in text for _, _, text in cleaned)
+    turn = -1  # -1 = no speaker established yet
 
     def flush() -> None:
         nonlocal buf_start, buf_end, buf, buf_turn
@@ -308,7 +310,7 @@ def normalize(segments: list[Segment]) -> list[Segment]:
             body = re.sub(r">>+", " ", body)
             body = re.sub(r"\s+", " ", body).strip(" -").strip()
             if body:
-                label = None if buf_turn < 0 else ("AB"[buf_turn % 2])
+                label = ("AB"[buf_turn % 2]) if has_markers and buf_turn >= 0 else None
                 merged.append(
                     Segment(
                         index=0,  # renumbered below
@@ -330,9 +332,18 @@ def normalize(segments: list[Segment]) -> list[Segment]:
                 # Speaker change: close whatever this person was saying first,
                 # so each speaker keeps their own consecutive block.
                 flush()
-                turn = 0 if turn < 0 else turn + 1
+                # A marker with no words of its own is a dangling `>>` at the
+                # end of a cue, echoed by the next cue's leading `>>`. Counting
+                # it as a second turn flipped the A/B parity (and every later
+                # label) on 46/60 real auto-captions.
+                if chunk and turn >= 0:
+                    turn += 1
             if not chunk:
                 continue
+            if turn < 0:
+                # First block (with or without a leading marker) is speaker 0.
+                # A marker before any text does not create a phantom turn.
+                turn = 0
             if buf_start is None:
                 buf_start = start
                 buf_turn = turn
