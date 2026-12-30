@@ -5,9 +5,9 @@
 
 **状态更新时间：** 2026-12-30
 **主线分支：** `main`
-**最新提交：** `cbbc0f3` — `chore(dev): adopt multi-device sync boundary (hooks, probe, CI gate, docs)`（2026-12-30；上一基线 `dcc261a`）
-**同步状态：** 本地 1 ahead / 0 behind（`cbbc0f3` 待推送）；pre-push 会跑 pytest + npm test + 探针，推送后运行 `scripts/handoff-status.ps1` 确认 0/0
-**最近验证：** 后端 `pytest backend/tests -q` 116 passed / 3 skipped（43.4s）；前端 `cd frontend; npm test` 24 passed；边界探针 `scripts/check_sync_boundary.py` 59 checks passed；pre-commit 实测拦截 `.env` / 凭据字面量 / 机器绝对路径（exit 1）；本机 Docker 容器 `naspilot` 运行正常（healthy，端口 8082）
+**最新提交：** `41df549` — `fix(media): retry transient 403/429 failures and recover stale tasks on boot`（2026-12-30；此前 `28f4ee6`）
+**同步状态：** 本地 3 ahead / 0 behind；push 后运行 `scripts/handoff-status.ps1` 确认 0/0
+**最近验证：** 后端 `pytest backend/tests -q` 137 passed / 3 skipped（46.0s）；前端 `cd frontend; npm test` 24 passed；边界探针 59 checks passed；容器内已用 6 个 403 任务实测自动重试：3 个首试成功、3 个第一次 403 后 30 秒自动重试成功（attempts=2），重启恢复 2 个卡死 processing 任务并成功下载
 
 ---
 
