@@ -5,9 +5,9 @@
 
 **状态更新时间：** 2026-12-30
 **主线分支：** `main`
-**最新提交：** `27e05f6` — `fix(media): wire MEDIA_JS_RUNTIMES into yt-dlp and document the YouTube bot-check cookie requirement`（2026-12-30）
-**同步状态：** 本地 2 ahead / 0 behind（`9a1cdd4`、`27e05f6` 待推送；此前 `5072e65` 已推送）
-**最近验证：** 后端 `pytest backend/tests -q` 149 passed / 3 skipped；边界探针 59 checks passed；YouTube 机器人校验（403 之后的 sign-in gate）已定位为出口 IP 级拦截，已在容器内验证 node>=22 运行时可用但不足以绕过，需 cookies
+**最新提交：** `3f256bf` — `fix(media): clarify YouTube bot-check error (per exit IP, cookies required)`（2026-12-30）
+**同步状态：** 已推送，本地 0 ahead / 0 behind（`origin/main` = `3f256bf`，含 `9a1cdd4`、`27e05f6`、`5645434`）
+**最近验证：** 后端 `pytest backend/tests -q` 149 passed / 3 skipped；前端 `npm test` 24 passed；边界探针 59 checks passed；YouTube 机器人校验（403 之后的 sign-in gate）已定位为出口 IP 级拦截，已在容器内验证 node>=22 运行时可用但不足以绕过，需 cookies（`data/cookies.txt` 不存在，`.deploy.yml` 中 `MEDIA_COOKIES_FILE` 仍为注释）
 
 ---
 
