@@ -701,7 +701,13 @@ def network_hint(text: str | None, provider: str | None = None) -> str | None:
             "若持续失败请配置 cookies 或代理"
         )
     if "sign in to confirm" in lowered or "login required" in lowered:
-        return f"{name} 要求登录验证，请配置 cookies"
+        # This gate is per exit IP: every video on the same proxy fails at once
+        # and retrying does not help. Only a signed-in cookie jar clears it.
+        return (
+            f"{name} 要求登录验证（机器人校验，按出口 IP 判定，重试无效）。"
+            "请导出 cookies 并设置 MEDIA_COOKIES_FILE；"
+            "或更换代理出口 IP 后稍等再试"
+        )
     return None
 
 
