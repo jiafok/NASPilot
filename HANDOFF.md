@@ -5,8 +5,8 @@
 
 **状态更新时间：** 2026-12-30
 **主线分支：** `main`
-**最新提交：** 待提交（字幕 A/B 说话人 parity 修复，见 `backend/app/services/english/subtitles.py`；此前 `4fb00d8`）
-**同步状态：** 本地 3 ahead / 0 behind；push 后运行 `scripts/handoff-status.ps1` 确认 0/0
+**最新提交：** `5072e65` — `fix(english): keep speaker parity when auto-captions emit a dangling >> marker`（2026-12-30；此前 `4fb00d8` / `41df549` / `28f4ee6` / `cbbc0f3`）
+**同步状态：** 已推送 `origin/main`，0 ahead / 0 behind（`main...origin/main`）
 **最近验证：** 后端 `pytest backend/tests -q` 142 passed / 3 skipped；前端 `cd frontend; npm test` 24 passed；边界探针 59 checks passed；字幕说话人修复后在容器内触发全量重扫 149 课时并核对 transcripts 的 `spk` 序列：60/60 文件首个块无 None、双标记 parity 翻转已消除
 
 ---
