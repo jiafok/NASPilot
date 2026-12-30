@@ -1,0 +1,10 @@
+# NASPilot — freeze line endings.
+# Do NOT switch to `text=auto eol=lf`: the repo has mixed CRLF/LF history
+# (221 CRLF / 56 LF tracked files) and normalising would rewrite hundreds of
+# files. `* -text` keeps every blob byte-identical across devices.
+# See docs/guides/MULTI_DEVICE_SYNC.md.
+* -text
+
+# Anything executed by git or bash must be LF (otherwise: "bad interpreter").
+*.sh text eol=lf
+.githooks/* text eol=lf

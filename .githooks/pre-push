@@ -1,0 +1,49 @@
+#!/bin/sh
+# NASPilot pre-push gate — tests must pass before anything reaches origin.
+# Bypass only when justified: NASPILOT_SKIP_PREPUSH=1 git push ...
+set -u
+
+if [ "${NASPILOT_SKIP_PREPUSH:-}" = "1" ]; then
+    echo "pre-push: skipped (NASPILOT_SKIP_PREPUSH=1)" >&2
+    exit 0
+fi
+
+ROOT=$(git rev-parse --show-toplevel) || exit 1
+cd "$ROOT" || exit 1
+
+PY=""
+for cand in .venv/Scripts/python.exe .venv/bin/python python3 python; do
+    if [ -x "$cand" ] || command -v "$cand" >/dev/null 2>&1; then
+        PY="$cand"
+        break
+    fi
+done
+if [ -z "$PY" ]; then
+    echo "pre-push: no python interpreter found — run scripts/bootstrap-dev.ps1 (or .sh) first" >&2
+    exit 1
+fi
+
+echo "pre-push: backend tests ($PY -m pytest backend/tests -q)" >&2
+"$PY" -m pytest backend/tests -q || {
+    echo "pre-push: backend tests FAILED — not pushing" >&2
+    exit 1
+}
+
+if ! command -v node >/dev/null 2>&1; then
+    echo "pre-push: node not found — install Node 22+ or push with NASPILOT_SKIP_PREPUSH=1" >&2
+    exit 1
+fi
+echo "pre-push: frontend tests (npm test)" >&2
+(cd frontend && npm test) || {
+    echo "pre-push: frontend tests FAILED — not pushing" >&2
+    exit 1
+}
+
+echo "pre-push: sync boundary probe" >&2
+"$PY" scripts/check_sync_boundary.py || {
+    echo "pre-push: boundary probe FAILED — not pushing" >&2
+    exit 1
+}
+
+echo "pre-push: ok" >&2
+exit 0

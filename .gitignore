@@ -22,6 +22,9 @@ wheels/
 .venv/
 venv/
 env/
+node_modules/
+.pytest_cache/
+.ruff_cache/
 
 # IDE
 .vscode/
@@ -29,12 +32,15 @@ env/
 *.swp
 *.swo
 
-# Test scripts
-check_*.py
-test_*.py
-!backend/tests/test_mount_pages_plugins.py
-fix_*.py
-run_backup.py
+# Test scripts (root-only scratch files; backend/tests/ is real and tracked)
+/check_*.py
+/test_*.py
+/fix_*.py
+/run_backup.py
+
+# Local ad-hoc patch artifacts (never push)
+.patch/
+_patch_*.py
 
 # Data / runtime
 backend/data/
@@ -52,6 +58,10 @@ backend/logs/
 *.db-journal
 *.db-wal
 *.db-shm
+
+# Local machine overrides (never commit)
+docker-compose.override.yml
+docker-compose.override.yml.*
 
 # Media output (root only — do NOT ignore frontend/src/pages/media)
 /media/

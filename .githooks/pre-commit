@@ -1,0 +1,89 @@
+#!/bin/sh
+# NASPilot pre-commit gate — see docs/guides/MULTI_DEVICE_SYNC.md.
+#   1) forbidden paths (runtime data, secrets, build output, media)
+#   2) credential literals in added lines
+#   3) machine-absolute paths in added source lines
+# Bypass only when justified: NASPILOT_SKIP_PRECOMMIT=1 git commit ...
+set -u
+
+if [ "${NASPILOT_SKIP_PRECOMMIT:-}" = "1" ]; then
+    echo "pre-commit: skipped (NASPILOT_SKIP_PRECOMMIT=1)" >&2
+    exit 0
+fi
+
+ROOT=$(git rev-parse --show-toplevel) || exit 1
+cd "$ROOT" || exit 1
+
+report="${TMPDIR:-/tmp}/naspilot-precommit-$$.txt"
+: > "$report" || exit 1
+trap 'rm -f "$report"' EXIT
+
+FILES=$(git -c core.quotepath=false diff --cached --name-only --diff-filter=ACMR)
+if [ -z "$FILES" ]; then
+    exit 0
+fi
+
+# --- rule 1: forbidden paths -------------------------------------------
+FORBIDDEN_RE='^(\.env($|\.)|data/|logs/|backend/logs/|backend/data/|\.venv/|venv/|node_modules/|dist/|frontend/dist/|frontend/node_modules/|\.patch/|\.pytest_cache/|\.ruff_cache/)'
+FORBIDDEN_RE="${FORBIDDEN_RE}"'|(^|/)(secret_key|\.secret_key|id_rsa|id_ed25519|oauth_config\.json|[^/]*\.tokens\.enc|_patch_[^/]*)$'
+FORBIDDEN_RE="${FORBIDDEN_RE}"'|\.(db|db-wal|db-shm|db-journal|log|mp4|mkv|mov|mp3|flac|zip|tar|gz|7z|pem|key|patch|diff|orig)$'
+ALLOW_RE='^\.env\.(example|deploy\.example)$'
+
+# --- rule 2: credential literals (any text file) -----------------------
+CRED_RE="-----BEGIN [A-Z ]*PRIVATE KEY-----"
+CRED_RE="$CRED_RE|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}"
+CRED_RE="$CRED_RE|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|xox[baprs]-[A-Za-z0-9-]{10,}"
+CRED_RE="$CRED_RE|sk-[A-Za-z0-9]{20,}"
+CRED_RE="$CRED_RE|(CLOUDFLARE|CF)_(API|AUTH)_TOKEN[[:space:]]*=[[:space:]]*[\"'][A-Za-z0-9_-]{20,}[\"']"
+
+# Literal "secret = value" assignments; skipped for docs/tests/examples and
+# known placeholder values (env-var names, fixtures).
+ASSIGN_RE="(PASSWORD|PASSWD|SECRET|API_KEY|API_TOKEN|ACCESS_TOKEN|AUTH_TOKEN)[[:space:]]*[:=][[:space:]]*[\"'][^\"']{6,}[\"']"
+ASSIGN_OK_RE="AI_API_KEY|\"unused\"|your-|change-me|<[A-Za-z_-]+>|admin123|\$\{?[A-Z_][A-Z0-9_]*\}?"
+
+# --- rule 3: machine absolute paths (source files only) ----------------
+ABS_RE="[A-Za-z]:[\\/]Users[\\/][A-Za-z0-9_.-]+|/home/[A-Za-z0-9_.-]+/|/Users/[A-Za-z0-9_.-]+/"
+DOC_RE='(^docs/|\.md$|\.bat$|\.cmd$|\.example$)'
+TEST_RE='^backend/tests/'
+
+# 1) forbidden paths
+printf '%s\n' "$FILES" | while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    printf '%s\n' "$f" | grep -Eq "$ALLOW_RE" && continue
+    printf '%s\n' "$f" | grep -Eq "$FORBIDDEN_RE" || continue
+    echo "forbidden path: $f" >> "$report"
+done
+
+# 2 + 3) added lines
+printf '%s\n' "$FILES" | while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    added=$(git diff --cached -U0 -- "$f" | tr -d '\000' | sed -n 's/^[+]//p' | grep -Ev '^\+\+ ')
+    [ -n "$added" ] || continue
+
+    printf '%s\n' "$added" | grep -En -e "$CRED_RE" -- | while IFS= read -r hit; do
+        echo "credential literal in $f: $hit" >> "$report"
+    done
+
+    if printf '%s\n' "$f" | grep -Eq "$TEST_RE"; then :; else
+        printf '%s\n' "$added" | grep -En -e "$ASSIGN_RE" -- | while IFS= read -r hit; do
+            printf '%s\n' "$hit" | grep -Eq "$ASSIGN_OK_RE" && continue
+            echo "secret assignment in $f: $hit" >> "$report"
+        done
+    fi
+
+    if printf '%s\n' "$f" | grep -Eq "$DOC_RE"; then :; else
+        printf '%s\n' "$added" | grep -En -e "$ABS_RE" -- | while IFS= read -r hit; do
+            echo "machine absolute path in $f: $hit" >> "$report"
+        done
+    fi
+done
+
+if [ -s "$report" ]; then
+    echo "pre-commit: blocked — violations:" >&2
+    sed 's/^/  /' "$report" >&2
+    echo "pre-commit: fix the files, or bypass with NASPILOT_SKIP_PRECOMMIT=1 (justify in the commit message)." >&2
+    echo "pre-commit: rules + boundary: docs/guides/MULTI_DEVICE_SYNC.md" >&2
+    exit 1
+fi
+
+exit 0

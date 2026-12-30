@@ -166,6 +166,17 @@ NASPilot/
 
 ---
 
+## 🧭 开发交接 / 另一台设备继续开发
+
+- 先读 [`HANDOFF.md`](HANDOFF.md)：最新状态、验证命令、环境恢复、下一步。
+- 长期不变量与踩坑：[`docs/DEV_NOTES.md`](docs/DEV_NOTES.md)。
+- AI Agent 规则：[`AGENTS.md`](AGENTS.md) / [`.github/copilot-instructions.md`](.github/copilot-instructions.md)。
+- 提交前可运行 `powershell -ExecutionPolicy Bypass -File scripts\handoff-status.ps1` 核对同步状态，并检查暂存区是否混入 `.env`、`data/`、`.db`、媒体等禁提交文件。
+- 多设备同步边界与换机流程：[`docs/guides/MULTI_DEVICE_SYNC.md`](docs/guides/MULTI_DEVICE_SYNC.md)；通用方案：[`docs/guides/MULTI_DEVICE_AI_DEV_SCHEME.md`](docs/guides/MULTI_DEVICE_AI_DEV_SCHEME.md)。
+- 新设备一次引导（设 hook + 装依赖 + 跑测试）：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts\bootstrap-dev.ps1`；边界静态探针：`.venv\Scripts\python.exe scripts/check_sync_boundary.py`。
+
+---
+
 ## 📄 License
 
 MIT

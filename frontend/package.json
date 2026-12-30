@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
+    "test": "node --test tests/api-refresh.test.mjs tests/sw-cache.test.mjs",
     "cap:add:android": "cap add android",
     "cap:sync:android": "npm run build && cap sync android",
     "cap:open:android": "cap open android",
