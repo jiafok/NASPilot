@@ -5,9 +5,9 @@
 
 **状态更新时间：** 2026-12-30
 **主线分支：** `main`
-**最新提交：** `5072e65` — `fix(english): keep speaker parity when auto-captions emit a dangling >> marker`（2026-12-30；此前 `4fb00d8` / `41df549` / `28f4ee6` / `cbbc0f3`）
-**同步状态：** 已推送 `origin/main`，0 ahead / 0 behind（`main...origin/main`）
-**最近验证：** 后端 `pytest backend/tests -q` 142 passed / 3 skipped；前端 `cd frontend; npm test` 24 passed；边界探针 59 checks passed；字幕说话人修复后在容器内触发全量重扫 149 课时并核对 transcripts 的 `spk` 序列：60/60 文件首个块无 None、双标记 parity 翻转已消除
+**最新提交：** `27e05f6` — `fix(media): wire MEDIA_JS_RUNTIMES into yt-dlp and document the YouTube bot-check cookie requirement`（2026-12-30）
+**同步状态：** 本地 2 ahead / 0 behind（`9a1cdd4`、`27e05f6` 待推送；此前 `5072e65` 已推送）
+**最近验证：** 后端 `pytest backend/tests -q` 149 passed / 3 skipped；边界探针 59 checks passed；YouTube 机器人校验（403 之后的 sign-in gate）已定位为出口 IP 级拦截，已在容器内验证 node>=22 运行时可用但不足以绕过，需 cookies
 
 ---
 
